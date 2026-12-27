@@ -2,11 +2,7 @@
 
 Set a 3D-printed Block by the door. Scan it to pause distracting apps on your iPhone. Walk back to scan it again when you want them available.
 
-<p align="center">
-  <img src="Docs/Home.png" width="29%" alt="Home with a split mint cube">
-  <img src="Docs/Session.png" width="29%" alt="Active session with hourly rings">
-  <img src="Docs/Apps.png" width="29%" alt="Selected apps grouped by category">
-</p>
+![Block turning, settling and completing a ring in the 10-second preview](Docs/Dial.png)
 
 Block uses SwiftUI, Core NFC and Apple's Screen Time APIs. Your iPhone powers a passive NFC sticker during the scan. There is no battery, charging port, account or server.
 
@@ -17,13 +13,15 @@ Block uses SwiftUI, Core NFC and Apple's Screen Time APIs. Your iPhone powers a 
 3. Try **Sticker B** to see a mismatched scan, then use A to end the session. Under **Settings**, pair B as an optional spare that can only end sessions.
 4. Use **Product → Test** to run the UI tests. They use an isolated local file. The simulator substitutes sample apps and stickers for system authorization, enforcement and NFC hardware.
 
+In Debug, **Settings → 10-second rings** previews each hour in 10 seconds. This preview defaults on for development build 4. The timer and Activity still use real time.
+
 ## Run on an iPhone
 
 Set your development team and unique bundle identifiers in Signing & Capabilities. Keep Family Controls and NFC Tag Reading enabled for the app. Use an NFC-capable iPhone with Developer Mode enabled. For TestFlight or App Store distribution, request [Family Controls distribution access](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement) from Apple.
 
 1. Allow Screen Time access. Choose one nonessential app, save and scan one isolated NTAG215 sticker to pair it. Pairing leaves apps available.
 2. Tap **Scan to block** and hold the top of the iPhone against the sticker. Check that the selected app shows the system shield and another app still opens.
-3. Check the timer after relaunch. The outer ring traces the current hour. Up to four inner rings show completed hours. The timer keeps the full elapsed time. Toggle haptics in Settings. Reduce Motion skips the spin.
+3. Check the timer after relaunch. Tap the cube to replay its turn without changing the session. The outer ring traces the current hour in Release. Up to four inner rings show completed hours. The timer keeps the full elapsed time. Toggle haptics in Settings. Reduce Motion skips the spin.
 4. Tap **Scan to unblock** and scan the same sticker. Check that the app reopens and the session appears in Activity.
 
 **Recovery** — Use a paired spare or **Lost your Block? → Unblock now**. You can also revoke access in iPhone Screen Time settings. This is a voluntary focus tool. The tag identifier is a convenience check and can be copied.

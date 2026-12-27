@@ -33,6 +33,25 @@ import XCTest
         present("Scan to block")
     }
 
+    func testReplayLeavesSessionUnchanged() {
+        setupBlock()
+        tap("Scan to block")
+        tap("Sticker A")
+        present("Scan to unblock")
+        tap("Replay lock animation")
+        present("Scan to unblock")
+        XCTAssertTrue(app.staticTexts["clock"].exists)
+        tap("tab.settings")
+        XCTAssertTrue(app.switches["10-second rings"].waitForExistence(timeout: 6))
+        tap("tab.home")
+        tap("Scan to unblock")
+        tap("Sticker A")
+        present("Scan to block")
+        tap("Replay unlock animation")
+        present("Scan to block")
+        XCTAssertFalse(app.staticTexts["clock"].exists)
+    }
+
     func testRoundTrip() {
         setupBlock()
         tap("Scan to block")

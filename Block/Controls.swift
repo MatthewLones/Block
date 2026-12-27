@@ -13,7 +13,7 @@ struct BlockPress: ButtonStyle {
 extension View {
     func charcoalButton(prominent: Bool = false, radius: CGFloat = 100) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius)
-        let shade = Color(white: prominent ? 0.23 : 0.18)
+        let shade = Color(white: prominent ? 0.27 : 0.235)
         return self.background(shade.gradient, in: shape)
             .overlay(shape.strokeBorder(.white.opacity(0.1)))
             .contentShape(shape)

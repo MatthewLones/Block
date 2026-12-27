@@ -85,7 +85,23 @@ enum Scan: String, Identifiable {
     var confirmDelete = false
     var scan: Scan?
     var feedback = 0
-    private(set) var turn = 0
+    // Transient only. Restoring a saved session must never replay a turn.
+    struct Turn: Equatable {
+        let requested = ContinuousClock.now
+        let replay: Bool
+    }
+    private(set) var turn: Turn?
+    var readyTurn: Turn? {
+        guard let turn, turn.replay || !reader.isClosing else { return nil }
+        return turn
+    }
+    func replayTurn() {
+        guard scan == nil, page == .home else { return }
+        turn = Turn(replay: true)
+    }
+    func consume(_ event: Turn) {
+        if turn == event { turn = nil }
+    }
     var page = Page.home
     private let reader = Reader()
     private let file: URL
@@ -152,6 +168,7 @@ enum Scan: String, Identifiable {
     }
 
     func revoke() {
+        turn = nil
         allowed = false
         clear()
         picking = false
@@ -213,6 +230,7 @@ enum Scan: String, Identifiable {
 
     func read(_ action: Scan) {
         guard scan == nil, allowed, !working else { return }
+        turn = nil
         scan = action
         #if !(targetEnvironment(simulator) && DEBUG)
         reader.start(message: action.prompt) { [weak self] result in
@@ -264,13 +282,14 @@ enum Scan: String, Identifiable {
                 default: return "Your session changed. Please try again."
                 }
             }
-            if action == .start || action == .stop { turn += 1 }
+            if action == .start || action == .stop { turn = Turn(replay: false) }
             else { feedback += 1 }
             return nil
         }
     }
 
     func end(emergency: Bool) {
+        turn = nil
         clear()
         var next = data
         next.end(at: Date(), emergency: emergency)
@@ -286,6 +305,7 @@ enum Scan: String, Identifiable {
     }
 
     func deleteData() {
+        turn = nil
         guard !active else { return }
         clear()
         if save(BlockData()) {

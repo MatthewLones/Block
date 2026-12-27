@@ -61,6 +61,9 @@ struct Activity: View {
 }
 
 struct SettingsScreen: View {
+    #if DEBUG
+    @AppStorage(RingPreview.key) private var fastRings = RingPreview.enabledByDefault
+    #endif
     @Environment(Model.self) var model
     @AppStorage("haptics") private var haptics = true
     var body: some View {
@@ -104,6 +107,12 @@ struct SettingsScreen: View {
                     Toggle(isOn: $haptics) { Label("Haptics", systemImage: "iphone.radiowaves.left.and.right") }
                         .tint(Style.mint).frame(minHeight: 44)
                     Divider()
+                    #if DEBUG
+                    Toggle(isOn: $fastRings) {
+                        Label("10-second rings", systemImage: "timer")
+                    }.tint(Style.mint).frame(minHeight: 44)
+                    Divider()
+                    #endif
                     row("Help & privacy", "questionmark.circle") { model.showHelp = true }
                     Divider()
                     if model.active {

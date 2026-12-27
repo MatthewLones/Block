@@ -1,8 +1,8 @@
 import SwiftUI
 
 enum Style {
-    static let ink = Color(red: 0.079, green: 0.079, blue: 0.086)
-    static let sheet = Color(red: 0.111, green: 0.111, blue: 0.119)
+    static let ink = Color(red: 0.145, green: 0.157, blue: 0.174)
+    static let sheet = Color(red: 0.175, green: 0.19, blue: 0.208)
     static let mint = Color(red: 0.66, green: 0.92, blue: 0.82)
     static func heading(_ size: CGFloat = 44) -> Font {
         .system(size: size, weight: .semibold, design: .serif)
@@ -75,7 +75,7 @@ struct Detail: View {
 extension View {
     func plate() -> some View {
         self.padding(17).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(white: 0.125), in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+            .background(Color(red: 0.192, green: 0.208, blue: 0.224), in: RoundedRectangle(cornerRadius: 25, style: .continuous))
     }
     func sheetStyle() -> some View {
         self.presentationCornerRadius(38).presentationBackground(Style.sheet)

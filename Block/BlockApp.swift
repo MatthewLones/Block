@@ -170,7 +170,14 @@ struct Home: View {
                 VStack(spacing: 0) {
                     Heading("Block")
                     Spacer(minLength: 6)
-                    BlockFace(start: model.data.started, turn: model.turn, size: min(geo.size.width - 48, 306, geo.size.height * 0.4))
+                    Button { model.replayTurn() } label: {
+                        BlockFace(start: model.data.started, home: true,
+                                  size: min(geo.size.width - 48, 306, geo.size.height * 0.4))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.active ? "Replay lock animation" : "Replay unlock animation")
+                    .accessibilityHint("Leaves the session unchanged")
                     Spacer(minLength: 12)
                     if let start = model.data.started {
                         Text("Apps paused").font(.headline).foregroundStyle(Style.mint)
