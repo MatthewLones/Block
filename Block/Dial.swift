@@ -3,7 +3,7 @@ import SwiftUI
 #if DEBUG
 enum RingPreview {
     static let key = "previewRingsBuild4"
-    static let enabledByDefault = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "5"
+    static let enabledByDefault = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "6"
 }
 #endif
 
@@ -100,22 +100,22 @@ struct BlockFace: View {
             .task(id: playable) { [event = playable] in
                 guard let event else { motionStart = nil; return }
                 motionStart = Date()
-                let hit = reduced ? 0 : (active ? 720 : 72)
+                let hit = reduced ? 120 : (active ? 720 : 72)
                 do {
                     if hit > 0 { try await Task.sleep(for: .milliseconds(hit)) }
                     guard !Task.isCancelled, model.turn == event else { return }
                     contact += 1
-                    try await Task.sleep(for: .milliseconds(76))
+                    try await Task.sleep(for: .milliseconds(120))
                     guard !Task.isCancelled, model.turn == event else { return }
                     click += 1
-                    if !reduced { try await Task.sleep(for: .milliseconds(960 - hit - 76)) }
+                    if !reduced { try await Task.sleep(for: .milliseconds(960 - hit - 120)) }
                     guard !Task.isCancelled, model.turn == event else { return }
                     motionStart = nil
                     model.consume(event)
                 } catch { return }
             }
             .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: contact) { _, _ in haptics }
-            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.85), trigger: click) { _, _ in haptics }
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.58), trigger: click) { _, _ in haptics }
     }
 }
 

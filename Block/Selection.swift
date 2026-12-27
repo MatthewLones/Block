@@ -143,7 +143,7 @@ struct SelectionTree: View {
         choices.webDomainTokens.subtracting(groups.flatMap(\.sites))
     }
     private var unassigned: Bool { !looseApps.isEmpty || !looseSites.isEmpty }
-    private var legacy: Bool { choices.categoryTokens.count == 1 && groups.isEmpty && unassigned }
+    @Environment(Model.self) private var model
 
     @ViewBuilder private func entries(_ apps: Set<ApplicationToken>, _ sites: Set<WebDomainToken>) -> some View {
         ForEach(Array(apps), id: \.self) { Label($0) }
@@ -156,15 +156,22 @@ struct SelectionTree: View {
             } items: {
                 if let group = groups.first(where: { $0.category == category }),
                    !group.apps.isEmpty || !group.sites.isEmpty {
-                    entries(group.apps, group.sites)
-                } else if legacy {
-                    entries(looseApps, looseSites)
+                    ForEach(Array(group.apps), id: \.self) { app in
+                        Label(app).contextMenu {
+                            Button("Show separately") { model.showSeparately(app: app) }
+                        }
+                    }
+                    ForEach(Array(group.sites), id: \.self) { site in
+                        Label(site).contextMenu {
+                            Button("Show separately") { model.showSeparately(site: site) }
+                        }
+                    }
                 } else {
                     Text("Entire category").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
-        if !legacy && unassigned {
+        if unassigned {
             if !choices.categoryTokens.isEmpty {
                 Divider()
                 Text("Other selections").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)

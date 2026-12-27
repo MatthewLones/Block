@@ -52,6 +52,29 @@ import XCTest
         XCTAssertFalse(app.staticTexts["clock"].exists)
     }
 
+    func testActivity() {
+        app.launchArguments = ["-uiTest", "-fresh", "-historyFixture"]
+        app.launch()
+        present("Earlier weeks")
+        let grid = XCTAttachment(screenshot: app.screenshot())
+        grid.name = "Activity grid"
+        grid.lifetime = .keepAlways
+        add(grid)
+        tap("Earlier weeks")
+        present("Today")
+        tap("Today")
+        tap("share.session")
+        present("Share badge")
+        let card = XCTAttachment(screenshot: app.screenshot())
+        card.name = "Share card"
+        card.lifetime = .keepAlways
+        add(card)
+        tap("Done")
+        app.swipeUp()
+        tap("Show more (6)")
+        XCTAssertFalse(app.buttons["Show more (6)"].exists)
+    }
+
     func testRoundTrip() {
         setupBlock()
         tap("Scan to block")
@@ -74,7 +97,16 @@ import XCTest
         tap("Sticker A")
         present("Scan to block")
         tap("tab.activity")
-        XCTAssertTrue(app.staticTexts["Ended by scan"].waitForExistence(timeout: 6))
+        present("share.session")
+        XCTAssertFalse(app.staticTexts["Ended by scan"].exists)
+        tap("share.session")
+        present("Share badge")
+        tap("Done")
+        tap("Share streak")
+        present("Share badge")
+        tap("Done")
+        tap("Friends")
+        present("Done")
     }
 
     func testBackupAndGroups() {

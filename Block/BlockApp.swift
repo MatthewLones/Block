@@ -3,6 +3,7 @@ import FamilyControls
 
 @main
 struct BlockApp: App {
+    @UIApplicationDelegateAdaptor(BlockDelegate.self) private var delegate
     @State private var model = Model()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
@@ -11,8 +12,24 @@ struct BlockApp: App {
                 .onChange(of: phase) { _, phase in
                     if phase == .active { model.refresh() }
                 }
+                .task(id: SyncKey(active: phase == .active, count: model.data.history.count, started: model.data.started)) {
+                    guard phase == .active else { return }
+                    await Friends.shared.update(model)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                    if phase == .active { Task { await Friends.shared.update(model) } }
+                }
+                .onChange(of: Friends.shared.present, initial: true) { _, present in
+                    if present { model.page = .activity }
+                }
         }
     }
+}
+
+private struct SyncKey: Equatable {
+    let active: Bool
+    let count: Int
+    let started: Date?
 }
 
 struct Root: View {
@@ -41,6 +58,7 @@ struct Root: View {
         }
         .background(Style.ink.ignoresSafeArea())
         .animation(reduced ? nil : .smooth(duration: 0.25), value: model.step)
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: model.scanPulse) { _, _ in haptics }
         .sensoryFeedback(.success, trigger: model.feedback) { _, _ in haptics }
         .sheet(isPresented: $model.picking) { PickerSheet().sheetStyle() }
         .sheet(isPresented: $model.showHelp) { Help().sheetStyle() }
@@ -65,7 +83,7 @@ struct Root: View {
                 haptics = true
                 model.deleteData()
             }
-        } message: { Text("Erase your pairing, selection and history on this iPhone. You can turn off Screen Time access separately in Settings.") }
+        } message: { Text("Erase your pairing, selection and history on this iPhone. This stops profile updates. Delete your iCloud profile separately in Activity → Friends.") }
         #if targetEnvironment(simulator) && DEBUG
         .alert("Simulate a scan", isPresented: Binding(get: { model.scan != nil }, set: { _ in })) {
             Button("Sticker A") { model.message = model.finish(.read(Data([1,2,3,4,5,6,7]))) ?? model.message }

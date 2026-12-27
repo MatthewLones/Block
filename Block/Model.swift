@@ -8,18 +8,6 @@ struct Session: Identifiable, Codable {
     var start: Date
     var end: Date
     var emergency: Bool
-
-    func seconds(on day: Date, calendar: Calendar = .current) -> TimeInterval {
-        guard let range = calendar.dateInterval(of: .day, for: day) else { return 0 }
-        return max(0, min(range.end, end).timeIntervalSince(max(range.start, start)))
-    }
-
-    static func duration(_ seconds: TimeInterval) -> String {
-        let mins = max(0, Int(seconds / 60))
-        if mins == 0 { return seconds > 0 ? "<1 min" : "0 min" }
-        if mins < 60 { return "\(mins) min" }
-        return "\(mins / 60)h \(mins % 60)m"
-    }
 }
 
 struct BlockData: Codable {
@@ -47,13 +35,7 @@ struct BlockData: Codable {
     mutating func end(at now: Date, emergency: Bool) {
         guard let start = started else { return }
         history.insert(Session(start: start, end: max(now, start), emergency: emergency), at: 0)
-        history = Array(history.prefix(500))
         started = nil
-    }
-
-    func total(on day: Date, now: Date) -> TimeInterval {
-        let live = started.map { Session(start: $0, end: now, emergency: false).seconds(on: day) } ?? 0
-        return history.reduce(live) { $0 + $1.seconds(on: day) }
     }
 }
 
@@ -73,7 +55,23 @@ enum Scan: String, Identifiable {
 
 @MainActor @Observable final class Model {
     enum Step: Int { case welcome, permission, apps, pair, ready }
-    private(set) var data = BlockData()
+    private(set) var book = DayBook()
+    private(set) var data = BlockData() {
+        didSet {
+            if oldValue.history.count != data.history.count { book = DayBook(data.history) }
+        }
+    }
+    private(set) var scanPulse = 0
+    func showSeparately(app: ApplicationToken? = nil, site: WebDomainToken? = nil) {
+        var next = data
+        guard var groups = next.groups else { return }
+        for index in groups.indices {
+            if let app { groups[index].apps.remove(app) }
+            if let site { groups[index].sites.remove(site) }
+        }
+        next.groups = groups
+        save(next)
+    }
     private(set) var allowed = false
     var message: String?
     var working = false
@@ -133,7 +131,13 @@ enum Scan: String, Identifiable {
                 clear()
             }
         }
+        book = DayBook(data.history)
         #if targetEnvironment(simulator) && DEBUG
+        if testing && ProcessInfo.processInfo.arguments.contains("-historyFixture") {
+            data = BlockData.sampleHistory()
+            book = DayBook(data.history)
+            page = .activity
+        }
         allowed = data.access
         #else
         subscription = AuthorizationCenter.shared.$authorizationStatus.receive(on: DispatchQueue.main)
@@ -143,6 +147,7 @@ enum Scan: String, Identifiable {
     }
 
     func refresh() {
+        if book.calendar != Calendar.current { book = DayBook(data.history) }
         #if !(targetEnvironment(simulator) && DEBUG)
         let status = AuthorizationCenter.shared.authorizationStatus
         var access = status == .approved
@@ -274,7 +279,7 @@ enum Scan: String, Identifiable {
                 default: return "Your session changed. Please try again."
                 }
             }
-            if action == .start || action == .stop { turn = UUID() }
+            if action == .start || action == .stop { scanPulse += 1; turn = UUID() }
             else { feedback += 1 }
             return nil
         }
@@ -301,6 +306,7 @@ enum Scan: String, Identifiable {
         guard !active else { return }
         clear()
         if save(BlockData()) {
+            Friends.shared.disconnect()
             page = .home
             #if targetEnvironment(simulator) && DEBUG
             allowed = false
@@ -340,3 +346,25 @@ enum Scan: String, Identifiable {
         }
     }
 }
+
+#if targetEnvironment(simulator) && DEBUG
+private extension BlockData {
+    static func sampleHistory() -> BlockData {
+        var sample = BlockData()
+        sample.welcomed = true
+        sample.access = true
+        sample.examples = ["Social"]
+        sample.block = Data([1,2,3,4,5,6,7])
+        let today = Calendar.current.startOfDay(for: Date())
+        for i in 0..<730 where i < 5 || i % 4 != 1 {
+            let day = Calendar.current.date(byAdding: .day, value: -i, to: today)!
+            let duration = [420, 940, 2460, 3810, 7320][(i * 11 + i / 3) % 5]
+            for slot in (0..<(i == 0 ? 14 : 1)).reversed() {
+                let start = day + Double(slot * 3600)
+                sample.history.append(Session(start: start, end: start + Double(duration), emergency: false))
+            }
+        }
+        return sample
+    }
+}
+#endif

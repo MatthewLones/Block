@@ -1,65 +1,5 @@
 import SwiftUI
 
-struct Activity: View {
-    @Environment(Model.self) var model
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                Heading("Activity")
-                TimelineView(.periodic(from: Date(), by: 30)) { tick in
-                    let today = tick.date
-                    let days = (0...6).reversed().compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: today) }
-                    let totals = days.map { model.data.total(on: $0, now: today) }
-                    let peak = max(60, totals.max() ?? 0)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Time blocked today").font(.subheadline).foregroundStyle(.secondary)
-                        Text(Session.duration(totals.last ?? 0)).font(Style.heading(40))
-                            .contentTransition(.numericText())
-                        HStack(spacing: 12) {
-                            ForEach(days.indices, id: \.self) { i in
-                                VStack(spacing: 9) {
-                                    ZStack(alignment: .bottom) {
-                                        Capsule().fill(.white.opacity(0.05))
-                                        Capsule().fill(i == 6 ? Style.mint : .white.opacity(0.7))
-                                            .frame(height: max(3, 96 * totals[i] / peak))
-                                    }.frame(width: 20, height: 96)
-                                    Text(days[i], format: .dateTime.weekday(.narrow)).font(.caption)
-                                        .foregroundStyle(i == 6 ? Style.mint : .secondary)
-                                }.frame(maxWidth: .infinity)
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel("\(days[i].formatted(date: .long, time: .omitted)), \(Session.duration(totals[i]))")
-                            }
-                        }.padding(.top, 16)
-                    }.plate()
-                }
-                Text("Sessions").font(Style.heading(29)).padding(.top, 10)
-                if let start = model.data.started {
-                    HStack {
-                        Label("In progress", systemImage: "circle.fill").foregroundStyle(Style.mint)
-                        Spacer()
-                        Text(start, style: .timer).monospacedDigit().multilineTextAlignment(.trailing)
-                    }.plate()
-                }
-                if model.data.history.isEmpty && !model.active {
-                    Detail("clock", "No sessions yet", "Scan your Block to start. Your time here measures how long apps stay paused.")
-                }
-                ForEach(model.data.history) { item in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.start.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                            Text(item.emergency ? "Emergency unlock" : "Ended by scan")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(Session.duration(item.end.timeIntervalSince(item.start))).font(.headline)
-                    }
-                    Divider()
-                }
-            }.padding(.horizontal, 18).padding(.bottom, 24)
-        }
-    }
-}
-
 struct SettingsScreen: View {
     #if DEBUG
     @AppStorage(RingPreview.key) private var fastRings = RingPreview.enabledByDefault
@@ -141,6 +81,8 @@ struct SettingsScreen: View {
 }
 
 struct Help: View {
+    @Environment(Model.self) private var model
+    @State private var manage = false
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(spacing: 0) {
@@ -159,8 +101,14 @@ struct Help: View {
                     Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? on the Home screen, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
-                    Text("Block keeps your paired sticker identifiers, Screen Time selections and up to 500 recent sessions on this iPhone. The Activity tab measures session time, not app usage. Block sends no data to a server and never writes to the sticker.").foregroundStyle(.secondary)
-                    Text("To erase your data, end any active session and choose Delete local data in Block’s settings.").foregroundStyle(.secondary)
+                    Text("Block keeps your paired sticker identifiers, Screen Time selections and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Optional Friends profiles use iCloud to share a name, streak and update day. Apple may also show participant identities.").foregroundStyle(.secondary)
+                    Text("To erase local data, end any active session and choose Delete local data in Block’s settings. Manage your optional iCloud profile separately.").foregroundStyle(.secondary)
+                    Button("Manage iCloud profile") { manage = true }
+                        .foregroundStyle(Style.mint).frame(minHeight: 44)
+                        .sheet(isPresented: $manage) {
+                            let now = Date()
+                            FriendsView(streak: model.book.including(model.data.started, now: now).streak(now: now)).sheetStyle()
+                        }
                 }.padding(.bottom, 32)
             }
         }.padding(.horizontal, 22)
