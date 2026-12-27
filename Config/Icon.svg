@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+<radialGradient id="night" cx="45%" cy="26%" r="85%"><stop stop-color="#203733"/><stop offset="1" stop-color="#090c0e"/></radialGradient>
+<linearGradient id="top" x1="0" y1="0" x2="0.85" y2="1"><stop stop-color="#FBFFF8"/><stop offset="0.55" stop-color="#D2F9E7"/><stop offset="1" stop-color="#a0ead7"/></linearGradient>
+<linearGradient id="face" x1="0.2" y1="0" x2="0.7" y2="1"><stop stop-color="#bcf5dd"/><stop offset="0.5" stop-color="#7cd9bf"/><stop offset="1" stop-color="#50b59d"/></linearGradient>
+<linearGradient id="side" x1="1" y1="0" x2="0.1" y2="1"><stop stop-color="#55baa8"/><stop offset=".6" stop-color="#208576"/><stop offset="1" stop-color="#125c59"/></linearGradient>
+<linearGradient id="inner" x1="0" y1="0.5" x2="0.5" y2="0.25"><stop stop-color="#166d63"/><stop offset="1" stop-color="#062c2a"/></linearGradient>
+</defs><rect width="1024" height="1024" fill="url(#night)"/><g transform="translate(0 12)">
+<path d="M196 309 L490 148 Q512 136 534 148 L634 203 Q647 210 647 228 V550 Q647 568 631 577 L333 741 Q313 752 293 741 L194 687 Q178 678 178 660 V338 Q178 319 196 309Z" fill="url(#face)"/>
+<path d="M313 397 L647 221 V550 Q647 568 631 577 L333 741 Q322 747 313 747Z" fill="url(#inner)"/>
+<path d="M196 309 L490 148 Q512 136 534 148 L634 203 Q644 208 646.4 220 L330 394 Q313 403 296 394 L179.8 330 Q181 317 196 309Z" fill="url(#top)"/>
+<path d="M180 330 L296 394 Q313 403 330 394 L646 220" fill="none" stroke="#effff9" stroke-width="2.4" opacity=".76"/>
+<path d="M313 398V747" stroke="#ccffea" stroke-width="2" opacity=".55"/></g><g transform="translate(199 121)">
+<path d="M196 309 L490 148 Q512 136 534 148 L634 203 Q647 210 647 228 V550 Q647 568 631 577 L333 741 Q313 752 293 741 L194 687 Q178 678 178 660 V338 Q178 319 196 309Z" fill="url(#face)"/>
+<path d="M313 397 L647 221 V550 Q647 568 631 577 L333 741 Q322 747 313 747Z" fill="url(#side)"/>
+<path d="M196 309 L490 148 Q512 136 534 148 L634 203 Q644 208 646.4 220 L330 394 Q313 403 296 394 L179.8 330 Q181 317 196 309Z" fill="url(#top)"/>
+<path d="M180 330 L296 394 Q313 403 330 394 L646 220" fill="none" stroke="#effff9" stroke-width="2.4" opacity=".76"/>
+<path d="M313 398V747" stroke="#ccffea" stroke-width="2" opacity=".55"/></g></svg>

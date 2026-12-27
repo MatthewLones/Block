@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block · Print studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:clamp(16px,5vw,72px);max-width:1250px;background:#141416;color:#fcfbf5;font:16px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+header,.flex,.presets{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1,h2{font:normal 56px/.95 Georgia,serif;letter-spacing:-.045em;margin:0}h2{font-size:30px}
+small,.label{font-size:12px;letter-spacing:1.8px;color:#ade5d1;font-weight:600;text-transform:uppercase}
+header{padding-bottom:28px;border-bottom:1px solid #373737}
+main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:5%;align-items:center;margin:36px 0}
+canvas{display:block;width:100%;height:auto}
+figure{background:radial-gradient(ellipse at 50% 35%,#2c3632,#1e2021 70%);border-radius:26px;margin:0;padding-bottom:22px}
+figcaption{text-align:center;color:#d0d5d5;font-size:14px}
+button,select{font:inherit;cursor:pointer;color:inherit;background:#2b2b2d;border:1px solid #454547;border-radius:24px;padding:11px 16px}
+button:hover,select:hover{background:#37393a}button[aria-pressed=true]{background:#ade5d1;color:#112923}
+.presets button{padding:10px 2px;flex:1;font-size:14px}output{font-size:32px;font-weight:550;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+input{width:100%;accent-color:#ade5d1;margin:20px 0}p{color:#b9b9be}select,#download{display:block;width:100%;margin-top:14px}
+#download{background:#faf9f4;color:#101012;font-weight:650;padding:15px;border-radius:28px}#download:hover{background:#c9f9e9}
+footer{border-top:1px solid #373737;padding:28px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:6%}
+footer p{margin:8px 0 0;font-size:15px}
+@media(max-width:800px){main,footer{grid-template-columns:1fr;gap:22px}main{margin:18px 0 26px}h1{font-size:42px}header{padding-bottom:16px}canvas{max-height:43vh;object-fit:contain}small{font-size:10px}footer{gap:20px}}
+</style>
+<header><h1>Block</h1><small>Print studio &nbsp; / &nbsp; 51 × 51 mm</small></header>
+<main>
+<figure><canvas width="1250" height="1080" id="drawing" aria-label="Preview of the assembled enclosure and section through the sticker pocket"></canvas>
+<figcaption>Cross-section &nbsp;·&nbsp; <span style="color:#ffcc74">25 mm sticker</span> &nbsp;·&nbsp; 1.4 mm face</figcaption></figure>
+<section>
+<div class="flex"><label class="label" for="height">Height</label><output id="amount" for="height">18 mm</output></div>
+<input type="range" min="10" max="36" step="1" value="18" id="height">
+<div class="presets"><button>12 mm</button><button>18 mm</button><button>24 mm</button><button>30 mm</button></div>
+<p id="hint"></p>
+<label for="parts" class="label">Print layout</label>
+<select id="parts"><option value="both">Top + base</option><option value="lid">Top only</option><option value="base">Base only</option></select>
+<button id="download">Download STL ↓</button>
+<p id="size" style="font-size:14px;text-align:center"></p>
+</section></main>
+<footer>
+<div><h2>01 &nbsp;Slice</h2><p>Import in millimetres at 100%. The scan face prints down, the base lip up. With a 0.4 mm nozzle try PLA, 0.2 mm layers, three walls, 15% infill and no supports. Slice for your printer.</p></div>
+<div><h2>02 &nbsp;Fit</h2><p>Remove strings or burrs. Dry fit the parts. The lip has 0.3 mm clearance per side. One base fits every 51 mm top. These parts don’t fit the earlier 42 mm case.</p></div>
+<div><h2>03 &nbsp;Scan</h2><p>Place one 25 mm sticker inside the tapered circle under the lid. Test it with Block on your iPhone away from metal. Press it flat and retest. Glue only the rim when happy with the fit.</p></div>
+</footer>
+<script>
+// Distances in mm. All contours run counterclockwise seen from above.
+function geometry(height) {
+  const N=160, lid=[], foot=[], H=height-2.4;
+  if (!Number.isFinite(height)||height<10||height>36) throw Error("Height must be 10–36 mm");
+  const indices=Array.from({length:N},(_,i)=>i);
+  function ray(x,y,w,h,r){
+    const a=Math.abs(x),b=Math.abs(y), s=Math.min(w/a,h/b);
+    if(a*s<=w-r || b*s<=h-r) return s;
+    const p=a*(w-r)+b*(h-r), v=a*a+b*b;
+    return (p+Math.sqrt(Math.max(0,p*p-v*((w-r)**2+(h-r)**2-r*r))))/v;
+  }
+  const outline=([w,r,z])=>indices.map(i=>{
+    const t=2*Math.PI*i/N, x=Math.cos(t),y=Math.sin(t), s=ray(x,y,w,w,r);
+    return [Math.abs(x)<1e-8?0:x*s, Math.abs(y)<1e-8?0:y*s,z]
+  });
+  function strip(m,a,b){
+    a.forEach((v,i)=>{
+      const j=(i+1)%a.length;
+      m.push([v,a[j],b[j]],[v,b[j],b[i]]);
+    });
+  }
+  function cap(m,a,center) {
+    a.forEach((v,i)=>m.push([center,v,a[(i+1)%a.length]]));
+  }
+  function wall(m,profile){
+    const paths=profile.map(outline);
+    for(let i=1;i<paths.length;i++)strip(m,paths[i-1],paths[i]);
+    return [paths[0],paths[paths.length-1]];
+  }
+  const upper=Array.from({length:28},(_,i)=>{
+    const t=i/27, s=2.7*(1-t)**2;
+    return [25.5-s,9-s,5.4*t]
+  });
+  const lidProfile=[...upper,[25.5,9,H-.6],[24.9,8.4,H],[23.5,7,H],
+    [23.1,6.6,H-.4],[23.1,6.6,3.8],[20.7,4.2,1.4],[16,16,1.4],
+    [14.8,14.8,2.2],[14.1,14.1,2.2],[13.3,13.3,1.4]];
+  const [face,tag]=wall(lid,lidProfile);
+  cap(lid,tag,[0,0,1.4]);
+  // The two half-disks share exactly the same center edge vertices.
+  for(const dir of [-1,1]){
+    const half=indices.slice(0,N/2+1).map(i=>face[(i+(dir<0?N/4:3*N/4))%N]);
+    for(let i=1;i<80;i++)half.push([0,dir*(22.8-i*0.57),0]);
+    const cx=dir*3.7;
+    const bar=half.map(([x,y])=>{
+      const dx=x-cx,dy=y-0.34*dir*dx, k=ray(dx,dy,1.5,6.8,.72);
+      return [cx+k*dx,k*y,0]
+    });
+    const floor=bar.map(([x,y])=>[x,y,.4]);
+    strip(lid,bar,half);
+    strip(lid,floor,bar);
+    cap(lid,floor.reverse(),[cx,0,.4]);
+  }
+  const bottomProfile=[[23.5,7,0],[24.8,8.3,1.3],[24.8,8.3,2.1],[24.5,8,2.4],
+    [22.8,6.3,2.4],[22.8,6.3,4.2],[22.2,5.7,4.8],[20.8,4.3,4.8],[20.8,4.3,2.4]];
+  const [base,rim]=wall(foot,bottomProfile);
+  cap(foot,base.reverse(),[0,0,0]);
+  cap(foot,rim,[0,0,2.4]);
+  return {lid,foot,lidProfile,bottomProfile};
+}
+function binary(height,which){
+  const {lid,foot}=geometry(height);
+  const both=which==='both', tris=both?[...lid,...foot]:which==='lid'?lid:foot;
+  const buf=new ArrayBuffer(84+50*tris.length), d=new DataView(buf);
+  d.setUint32(80,tris.length,true);
+  let i=84;
+  function write(x){d.setFloat32(i,x,true);i+=4}
+  tris.forEach(([a,b,c],idx)=>{
+    const s=b.map((x,k)=>x-a[k]), t=c.map((x,k)=>x-a[k]);
+    const n=s.map((x,k)=>s[(k+1)%3]*t[(k+2)%3]-s[(k+2)%3]*t[(k+1)%3]);
+    const norm=Math.hypot(...n);
+    n.forEach(x=>write(x/norm));
+    const offset=both&&idx>=lid.length?84.5:25.5;
+    for(const p of [a,b,c]){write(p[0]+offset);write(p[1]+25.5);write(p[2])}
+    i+=2;
+  });
+  return new Uint8Array(buf);
+}
+const $=s=>document.querySelector(s),height=$('#height'),parts=$('#parts'),ctx=$('#drawing').getContext('2d');
+function preview(h){
+  let {lidProfile:lp,bottomProfile:bp}=geometry(h);
+  const c=ctx;
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,1250,1080);
+  c.save();c.translate(625,355+h*3.7);c.scale(14,6.4);
+  const box=(w,r,z,fill)=>{
+    c.save();c.translate(0,-1.12*z);c.rotate(-.49);c.beginPath();c.roundRect(-w,-w,w*2,w*2,r);c.fillStyle=fill;c.fill();c.restore()
+  };
+  const grad=(colors)=>{let g=c.createLinearGradient(-30,-12,30,16);colors.forEach((s,i)=>g.addColorStop(i/(colors.length-1),s));return g};
+  c.save();c.shadowColor='#000';c.shadowBlur=48;c.shadowOffsetY=30;box(23,7,0,'#08090a');c.restore();
+  for(let i=0;i<=24;i++)box(24.5,8,i/10,'#14191a');
+  const side=grad(['#629385','#83c3ae','#68a395','#518276','#345952']);
+  for(let i=0;i<=(h-2.4)*10-54;i++)box(25.5-Math.max(.6-i*.1,0),9-Math.max(.6-i*.1,0),2.4+i*.1,side);
+  for(let i=0;i<=130;i++){
+    let t=i/130,d=2.7*t*t;
+    box(25.5-d,9-d,h-5.4+t*5.4,grad(['hsl(160,32%,'+(62+28*t)+'%)','hsl(158,35%,'+(55+30*t)+'%)','hsl(165,28%,'+(30+41*t)+'%)']));
+  }
+  box(22.8,6.3,h,grad(['#daf8e9','#b3e3d1','#90c7b8']));
+  c.save();c.translate(0,-1.12*h);c.rotate(-.49);
+  for(let i of [-1,1]){
+    c.save();c.translate(3.7*i,0);c.transform(1,-i*.34,0,1,0,0);
+    c.beginPath();c.roundRect(-1.5,-6.8,3,13.6,.72);c.fillStyle='#447369';c.fill();c.restore();
+  }
+  c.restore();c.restore();
+  c.save();c.translate(625,1040);c.scale(8,-8);
+  function section(profile,z0,sign,color){
+    c.beginPath();c.moveTo(0,z0+profile[0][2]*sign);
+    for(let [w,r,z] of profile)c.lineTo(w,z0+z*sign);
+    for(let [w,r,z] of profile.slice().reverse())c.lineTo(-w,z0+z*sign);
+    c.closePath();c.fillStyle=color;c.fill();
+  }
+  section(lp,h,-1,'#b6e5d5');section(bp,0,1,'#919aa5');
+  c.fillStyle='#ffcc74';c.fillRect(-12.5,h-1.97,25,.57);c.restore();
+}
+function update(){
+  let h=Number(height.value);$('#amount').textContent=h+' mm';
+  document.querySelectorAll('.presets button').forEach(b=>b.setAttribute('aria-pressed',String(parseInt(b.textContent)===h)));
+  $('#hint').textContent=(h<15?'Slim enough to carry in a pocket.':h<22?'A comfortable edge to grip on a desk.':h<28?'A substantial profile with a hollow interior.':'Extra height for a stationary desk block.')+' The sticker always sits just under the top.';
+  $('#size').textContent=({both:'109.3 × 51',base:'49.6 × 49.6',lid:'51 × 51'})[parts.value]+' mm on the bed · '+(parts.value==='base'?'4.8':(h-2.4).toFixed(1))+' mm tall';
+  preview(h)
+}
+height.oninput=parts.onchange=update;
+document.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>{height.value=parseInt(b.textContent);update()});
+$('#download').onclick=()=>{
+  let h=Number(height.value),k=parts.value;
+  const url=URL.createObjectURL(new Blob([binary(h,k)],{type:'model/stl'})),a=document.createElement('a');
+  a.download=k==='base'?'Block-51-base.stl':'Block-51x'+h+'mm'+(k==='lid'?'-top':'')+'.stl';
+  a.href=url;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000)
+};
+update();
+</script></html>
