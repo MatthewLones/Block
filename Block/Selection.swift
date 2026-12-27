@@ -74,9 +74,6 @@ struct Apps: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading("Apps")
-                Text(model.active ? "These are paused. End your session before changing the list." :
-                        "Only your selections will pause when you scan your Block.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 16) {
                     Text(model.data.summary).font(.subheadline.weight(.medium)).foregroundStyle(Style.mint)
                     Divider()
@@ -161,7 +158,6 @@ struct SelectionTree: View {
                    !group.apps.isEmpty || !group.sites.isEmpty {
                     entries(group.apps, group.sites)
                 } else if legacy {
-                    Text("Saved with this selection").font(.caption).foregroundStyle(.secondary)
                     entries(looseApps, looseSites)
                 } else {
                     Text("Entire category").font(.subheadline).foregroundStyle(.secondary)
@@ -174,10 +170,6 @@ struct SelectionTree: View {
                 Text("Other selections").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             }
             entries(looseApps, looseSites)
-        }
-        if unassigned && choices.categoryTokens.contains(where: { c in !groups.contains { $0.category == c } }) {
-            Text("To update the groups in this older list, uncheck and reselect each category in Edit selection.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

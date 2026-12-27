@@ -86,20 +86,12 @@ enum Scan: String, Identifiable {
     var scan: Scan?
     var feedback = 0
     // Transient only. Restoring a saved session must never replay a turn.
-    struct Turn: Equatable {
-        let requested = ContinuousClock.now
-        let replay: Bool
-    }
-    private(set) var turn: Turn?
-    var readyTurn: Turn? {
-        guard let turn, turn.replay || !reader.isClosing else { return nil }
-        return turn
-    }
+    private(set) var turn: UUID?
     func replayTurn() {
         guard scan == nil, page == .home else { return }
-        turn = Turn(replay: true)
+        turn = UUID()
     }
-    func consume(_ event: Turn) {
+    func consume(_ event: UUID) {
         if turn == event { turn = nil }
     }
     var page = Page.home
@@ -282,7 +274,7 @@ enum Scan: String, Identifiable {
                 default: return "Your session changed. Please try again."
                 }
             }
-            if action == .start || action == .stop { turn = Turn(replay: false) }
+            if action == .start || action == .stop { turn = UUID() }
             else { feedback += 1 }
             return nil
         }

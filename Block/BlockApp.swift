@@ -178,15 +178,11 @@ struct Home: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(model.active ? "Replay lock animation" : "Replay unlock animation")
                     .accessibilityHint("Leaves the session unchanged")
-                    Spacer(minLength: 12)
                     if let start = model.data.started {
+                        Spacer(minLength: 12)
                         Text("Apps paused").font(.headline).foregroundStyle(Style.mint)
                         Text(start, style: .timer).monospacedDigit().font(.system(size: 46, weight: .medium, design: .rounded))
                             .multilineTextAlignment(.center).accessibilityIdentifier("clock")
-                        Text(model.data.spare == nil ? "Scan the same Block to end your session." : "Scan your Block or your spare to finish.").hint()
-                    } else {
-                        Text("Ready to focus?").font(Style.heading(34)).tracking(-0.8)
-                        Text("Scan your Block, then leave it behind.").hint()
                     }
                     Spacer(minLength: 24)
                     Button { model.page = .apps } label: {
@@ -208,12 +204,5 @@ struct Home: View {
                 }.padding(.horizontal, 18).padding(.bottom, 16).frame(minHeight: geo.size.height)
             }.scrollBounceBehavior(.basedOnSize)
         }
-    }
-}
-
-extension Text {
-    func hint() -> some View {
-        self.font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 8)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

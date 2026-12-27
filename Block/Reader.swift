@@ -1,17 +1,12 @@
 import Foundation
 import CoreNFC
-import Observation
 
 /// One foreground read per explicit action. All callbacks arrive on the main queue.
 /// Never write, format or permanently lock a sticker.
-@Observable final class Reader: NSObject, NFCTagReaderSessionDelegate {
+final class Reader: NSObject, NFCTagReaderSessionDelegate {
     enum Outcome {
         case read(Data), cancelled, error(String)
     }
-    // Keep the just-invalidated session separate from the next scan. Its
-    // delegate callback is a lower bound on when the success UI can be gone.
-    private var closing: NFCTagReaderSession?
-    var isClosing: Bool { closing != nil }
     private var current: NFCTagReaderSession?
     private var completion: ((Outcome) -> String?)?
     private var connecting = false
@@ -61,8 +56,6 @@ import Observation
         if let error = handler?(outcome) {
             session.invalidate(errorMessage: error)
         } else {
-            closing = session
-            session.alertMessage = "Block scanned"
             session.invalidate()
         }
     }
@@ -74,10 +67,6 @@ import Observation
     }
 
     func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
-        if closing === session {
-            closing = nil
-            return
-        }
         guard current === session else { return }
         let handler = completion
         reset()
