@@ -4,37 +4,33 @@ cd "$(dirname "$0")/.."
 file=$(mktemp -d)
 trap 'rm -f "$file/main.swift"; rmdir "$file"' EXIT
 {
-  cat Block/FriendCard.swift
+  echo 'import Foundation'
+  sed -n '/^struct Session:/,/^}/p' Block/Model.swift
+  cat Block/Days.swift
+  sed -n '/^struct Streak:/,/^}/p' Block/Friends.swift
+  sed -n '/^struct Crop:/,/^}/p' Block/Crop.swift
   cat <<'SWIFT'
-final class Inbox {
-    var pending: FriendCard?
-    var error: String?
-    let id = UUID()
-    var cards = [FriendCard]()
-SWIFT
-  sed -n '/^    func receive(/,/^    }/p' Block/Profile.swift
-  cat <<'SWIFT'
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+let today = calendar.startOfDay(for: Date())
+let yesterday = calendar.date(byAdding:.day,value:-1,to:today)!
+let book = DayBook([Session(start:yesterday,end:yesterday+60,emergency:false)],calendar:calendar)
+let previous = Streak(name:"A",book:book,now:today+60,photo:nil)
+let active = Streak(name:"A",book:book.including(today,now:today+60),now:today+60,photo:nil)
+precondition(previous.days == 1 && active.days == 2)
+precondition(previous.expires == Int(book.offset(today,by:1).timeIntervalSince1970))
+precondition(active.expires == Int(book.offset(today,by:2).timeIntervalSince1970))
+let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(active)) as! [String:Any]
+precondition(Set(keys.keys) == ["name","days","expires"])
+for size in [CGSize(width:200,height:600), CGSize(width:240,height:200), CGSize(width:1024,height:1024)] {
+    for zoom: CGFloat in [0.1,1,2,5,20] {
+        let crop = Crop(zoom:zoom,x:100,y:-100).bounded(size)
+        let scale = crop.zoom / min(size.width,size.height)
+        precondition(crop.zoom >= 1 && crop.zoom <= 5)
+        precondition(abs(crop.x) <= (size.width*scale-1)/2 && abs(crop.y) <= (size.height*scale-1)/2)
+    }
 }
-var inbox = Inbox()
-let other = UUID()
-let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
-let card = FriendCard(id: other, name: "A & B 🌟", days: 20, date: now)
-precondition(FriendCard.read(card.link!) == card)
-precondition(inbox.receive(card.link!) && inbox.pending == card && inbox.cards.isEmpty)
-inbox.cards = [card]
-let older = FriendCard(id: other, name: "Older", days: 1, date: now - 20)
-precondition(inbox.receive(older.link!) && inbox.pending == nil)
-let newer = FriendCard(id: other, name: "New", days: 21, date: now + 10)
-precondition(inbox.receive(newer.link!) && inbox.pending == newer && inbox.cards == [card])
-let own = FriendCard(id: inbox.id, name: "Me", days: 20, date: now)
-precondition(inbox.receive(own.link!) && inbox.pending == nil)
-for value in ["", "Bad\nName", "a\u{202E}", String(repeating: "a", count: 25)] {
-    precondition(FriendCard.read(FriendCard(id: other, name: value, days: 2, date: now).link!) == nil)
-}
-precondition(FriendCard.read(FriendCard(id: other, name: "A", days: -1, date: now).link!) == nil)
-precondition(FriendCard.read(URL(string: "blockfocus://streak/bad")!) == nil)
-precondition(!inbox.receive(URL(string:"https://example.org")!))
-print("Friend link round trips, confirmation, stale, self, invalid and updated cards passed.")
+print("Crop boundaries, streak expiry and minimal sync fields passed.")
 SWIFT
   echo 'typealias ApplicationToken = Int; typealias ActivityCategoryToken = Int; typealias WebDomainToken = Int'
   cat <<'SWIFT'
@@ -54,7 +50,20 @@ precondition(moved.count == 2 && moved[0].apps == [1] && moved[0].sites.isEmpty)
 precondition(moved[1].apps == [2,3] && moved[1].sites == [4] && moved[1].emoji == "💬")
 let old = FamilyActivitySelection(applicationTokens:[], webDomainTokens:[], categoryTokens:[])
 precondition(CategoryGroup.updated([],from:old,to:selection).isEmpty)
-print("Group reassignment, filtering and ambiguous picker updates passed.")
+let partial = FamilyActivitySelection(applicationTokens:[1,2],webDomainTokens:[],categoryTokens:[])
+let whole = FamilyActivitySelection(applicationTokens:[1,2],webDomainTokens:[4],categoryTokens:[5])
+var tracker = PickerChanges()
+let interim = tracker.apply([],from:old,to:partial,at:0)
+let grouped = tracker.apply(interim,from:partial,to:whole,at:0.02)
+precondition(grouped.count == 1 && grouped[0].apps == [1,2] && grouped[0].sites == [4])
+let completed = tracker.apply(grouped,from:whole,to:selection,at:0.1)
+precondition(completed.count == 2 && completed.last?.apps == [3])
+let recovered = CategoryGroup.resolved([],selection:selection,known:completed)
+precondition(recovered.count == 2 && Set(recovered.flatMap(\.apps)) == [1,2,3])
+let separate = tracker.apply([],from:old,to:partial,at:2)
+let later = tracker.apply(separate,from:partial,to:whole,at:3)
+precondition(later.first?.apps.isEmpty == true)
+print("Group reassignment, separate picker events, multi-category and cross-mode matching passed.")
 SWIFT
 } >"$file/main.swift"
 xcrun swift "$file/main.swift"

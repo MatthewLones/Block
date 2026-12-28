@@ -1,4 +1,5 @@
 import SwiftUI
+import CloudKit
 
 struct SettingsScreen: View {
     @Environment(Model.self) var model
@@ -45,15 +46,18 @@ struct SettingsScreen: View {
                         .tint(Style.mint).frame(minHeight: 44)
                     Divider()
                     row("Help & privacy", "questionmark.circle") { model.showHelp = true }
-                    Divider()
-                    if model.active {
-                        row("Emergency unlock", "lock.open") { model.confirmUnlock = true }
-                    } else {
-                        row("Delete local data", "trash") { model.confirmDelete = true }.foregroundStyle(.red)
+                    if !model.active {
+                        Divider()
+                        row("Delete Block data", "trash") { model.confirmDelete = true }.foregroundStyle(.red)
                     }
                     #if targetEnvironment(simulator) && DEBUG
                     Button("Simulate revoked access") { model.revoke() }.font(.footnote).tint(.secondary)
                     #endif
+                    Divider()
+                    row("Lost your Block?", "lock.open") {
+                        if model.active { model.confirmUnlock = true }
+                        else { model.confirmReplace = true }
+                    }
                 }.plate()
             }.padding(.horizontal, 18).padding(.bottom, 30)
         }
@@ -72,6 +76,9 @@ struct SettingsScreen: View {
 struct Help: View {
     @Environment(Model.self) private var model
     @Environment(\.dismiss) var dismiss
+    @AppStorage("streakAccount") private var previousOwner = ""
+    @State private var confirmLegacy = false
+    @State private var legacyError = false
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -86,13 +93,33 @@ struct Help: View {
                     Detail("wave.3.right", "Pair one sticker", "Use an NTAG213, 215 or 216. Separate it from other tags. Hold the top back edge of your unlocked iPhone flat against it until you feel the scan.")
                     Detail("pause.fill", "Start and finish", "Open Block, tap Scan to block and touch the sticker. Put it somewhere out of reach. When you’re done, tap Scan to unblock and use the same sticker.")
                     Detail("iphone", "Having trouble?", "Move the sticker away from metal and remove thick cases. Check Screen Time access in Settings. You can test the sticker in Block’s settings without starting a session.")
-                    Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? on the Home screen, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
+                    Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? at the bottom of Settings, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
-                    Text("Block keeps your paired sticker identifiers, focus modes, profile photo, display name and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Friend links contain a name, streak, date and random profile ID. Anyone with the link can read it. Optional live sharing uses iCloud for the name, streak and date. Apple may also show participant identities.").foregroundStyle(.secondary)
-                    Text("To erase local data, end any active session and choose Delete local data in Block’s settings. Manage live sharing in Activity → Profile.").foregroundStyle(.secondary)
+                    Text("Block keeps your app choices, sticker IDs and sessions on this phone. Friends uses Cloudflare to store a display name, small profile photo, streak, expiry and friend connections. Requests show your name. Accepted friends see your photo and streak.").foregroundStyle(.secondary)
+                    Text("Delete your Friends profile in Edit profile. To erase everything, end the current session and choose Delete Block data in Settings.").foregroundStyle(.secondary)
+                    if !previousOwner.isEmpty {
+                        Button("Delete old iCloud profile", role: .destructive) { confirmLegacy = true }
+                            .alert("Delete your old iCloud streak?", isPresented: $confirmLegacy) {
+                                Button("Cancel", role: .cancel) {}
+                                Button("Delete", role: .destructive) { Task { await deletePriorProfile() } }
+                            } message: { Text("This ends access for anyone you invited in older builds.") }
+                        if legacyError { Text("Check your original iCloud account and try again.").font(.footnote) }
+                    }
                 }.padding(.bottom, 32)
             }
         }.padding(.horizontal, 22)
+    }
+
+    // Only used when someone explicitly erases a profile from the older builds.
+    private func deletePriorProfile() async {
+        do {
+            let container = CKContainer.default()
+            guard try await container.userRecordID().recordName == previousOwner else { legacyError = true; return }
+            _ = try await container.privateCloudDatabase.deleteRecordZone(withID: CKRecordZone(zoneName: "BlockStreak").zoneID)
+            previousOwner = ""
+        } catch let error as CKError where [.zoneNotFound, .userDeletedZone].contains(error.code) {
+            previousOwner = ""
+        } catch { legacyError = true }
     }
 }

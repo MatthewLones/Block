@@ -3,70 +3,63 @@ import PhotosUI
 
 @MainActor @Observable final class LocalProfile {
     static let shared = LocalProfile()
-    private let imageFile = URL.applicationSupportDirectory.appending(path: "portrait.jpg")
-    private let listFile = URL.applicationSupportDirectory.appending(path: "friends.json")
+    private let file = URL.applicationSupportDirectory.appending(path: "portrait-v2.json")
+    private let legacy = URL.applicationSupportDirectory.appending(path: "portrait.jpg")
+    private struct Portrait: Codable {
+        let source: Data
+        let square: Data
+        let crop: Crop
+    }
     private(set) var photo: UIImage?
-    private(set) var cards: [FriendCard] = []
-    private(set) var id = UUID()
-    var pending: FriendCard?
-    var error: String?
+    private(set) var source: UIImage?
+    private(set) var crop = Crop()
+    private(set) var thumbnail: Data?
 
     private init() {
-        photo = UIImage(contentsOfFile: imageFile.path)
-        if let data = try? Data(contentsOf: listFile), let list = try? JSONDecoder().decode([FriendCard].self, from: data) {
-            cards = list
+        if let data = try? Data(contentsOf: file),
+           let value = try? JSONDecoder().decode(Portrait.self, from: data) {
+            crop = value.crop
+            source = UIImage(data: value.source)
+            photo = UIImage(data: value.square)
+        } else {
+            source = UIImage(contentsOfFile: legacy.path)
+            photo = source
         }
-        if let value = UserDefaults.standard.string(forKey: "cardID"), let saved = UUID(uuidString: value) { id = saved }
-        else { UserDefaults.standard.set(id.uuidString, forKey: "cardID") }
+        thumbnail = smallImage()
+    }
+
+    private func smallImage() -> Data? {
+        guard let photo else { return nil }
+        let renderer = ImageRenderer(content: Image(uiImage: photo).resizable().scaledToFill()
+            .frame(width: 144, height: 144).clipped())
+        renderer.scale = 1
+        guard let data = renderer.uiImage?.jpegData(compressionQuality: 0.72), data.count <= 32000 else { return nil }
+        return data
     }
 
     func reset() {
-        for url in [imageFile, listFile] { try? FileManager.default.removeItem(at: url) }
-        photo = nil
-        pending = nil
-        cards = []
-        error = nil
-        id = UUID()
-        UserDefaults.standard.set(id.uuidString, forKey: "cardID")
-        UserDefaults.standard.removeObject(forKey: "profileName")
-        UserDefaults.standard.removeObject(forKey: "liveSharing")
+        try? save(nil, crop: Crop())
+        try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "friends.json"))
+        for key in ["cardID","liveSharing","profileName"] { UserDefaults.standard.removeObject(forKey: key) }
     }
 
-    func portrait(_ image: UIImage?) -> Bool {
-        do {
-            if let image {
-                guard let data = image.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
-                try data.write(to: imageFile, options: [.atomic, .completeFileProtection])
-            } else if photo != nil { try FileManager.default.removeItem(at: imageFile) }
-            photo = image
-            return true
-        } catch {
-            self.error = "Couldn’t save the photo. Check your iPhone storage."
-            return false
+    func save(_ image: UIImage?, crop: Crop) throws {
+        if let image {
+            let renderer = ImageRenderer(content: CropImage(image: image, crop: crop, side: 400))
+            renderer.scale = 1
+            guard let square = renderer.uiImage?.jpegData(compressionQuality: 0.91),
+                  let original = image.jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileWriteUnknown) }
+            let value = Portrait(source: original, square: square, crop: crop)
+            try JSONEncoder().encode(value).write(to: file, options: [.atomic,.completeFileProtection])
+            photo = UIImage(data: square)
+        } else {
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            photo = nil
         }
-    }
-
-    func receive(_ url: URL) -> Bool {
-        guard url.scheme == "blockfocus" else { return false }
-        pending = nil
-        guard let card = FriendCard.read(url) else { error = "That friend link is invalid."; return true }
-        guard card.id != id else { error = "That’s your own streak."; return true }
-        guard !cards.contains(where: { $0.id == card.id && $0.date >= card.date }) else {
-            error = "You already have this streak or a newer one."
-            return true
-        }
-        error = nil
-        pending = card
-        return true
-    }
-
-    func save(_ list: [FriendCard]) {
-        do {
-            try JSONEncoder().encode(list).write(to: listFile, options: [.atomic, .completeFileProtection])
-            cards = list
-            pending = nil
-            error = nil
-        } catch { self.error = "Couldn’t save friends. Check your iPhone storage." }
+        try? FileManager.default.removeItem(at: legacy)
+        self.crop = crop
+        source = image
+        thumbnail = smallImage()
     }
 }
 
@@ -96,195 +89,181 @@ struct Avatar: View {
     }
 }
 
+private struct Identity: View {
+    let name: String
+    let photo: UIImage?
+    let days: Int
+    var body: some View {
+        VStack(spacing: 10) {
+            Avatar(name: name, size: 104, photo: photo)
+                .overlay(Circle().stroke(.white.opacity(0.15), lineWidth: 1))
+            Text(name.isEmpty ? "Set up profile" : name).font(Style.heading(33))
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Label("\(days) day streak", systemImage: "flame.fill")
+                .foregroundStyle(Style.mint).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 15).padding(.vertical, 8)
+                .background(Style.mint.opacity(0.09), in: Capsule())
+        }.frame(maxWidth: .infinity).padding(.vertical, 10)
+    }
+}
+
 struct ProfileView: View {
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @AppStorage("profileName") private var name = ""
-    @AppStorage("liveSharing") private var live = false
     @State private var local = LocalProfile.shared
+    @State private var store = Friends.shared
     @State private var editing = false
-    @State private var showingLive = false
-    @State private var pasting = false
-    @State private var link = ""
-    @State private var badge: ShareBadge?
-    @State private var removing: UUID?
+    @State private var adding = false
+    @State private var selected: Friend?
     private var streak: Int {
         let now = Date()
         return model.book.including(model.data.started, now: now).streak(now: now)
     }
-    private var days: String { "\(streak) " + (streak == 1 ? "day" : "days") }
-
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 12) {
             PanelHeader(title: "Profile") { dismiss() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     Button { editing = true } label: {
-                        HStack(spacing: 16) {
-                            Avatar(name: name, size: 68, photo: local.photo)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(name.isEmpty ? "Set up profile" : name).font(.title3.weight(.semibold)).lineLimit(1)
-                                Text("Edit profile").foregroundStyle(Style.mint).font(.subheadline)
-                            }
-                            Spacer()
-                            Image(systemName: "pencil").frame(width: 42, height: 42).charcoalButton()
-                        }.contentShape(Rectangle())
+                        Identity(name: name, photo: local.photo, days: streak)
+                            .overlay(alignment: .topTrailing) {
+                                Image(systemName: "pencil").frame(width: 42, height: 42).charcoalButton()
+                            }.contentShape(Rectangle())
                     }.buttonStyle(BlockPress()).accessibilityLabel("Edit profile")
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Current streak").foregroundStyle(.secondary).font(.subheadline)
-                            Text(days).font(Style.heading(36)).foregroundStyle(Style.mint)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Friends").font(Style.heading(29))
+                        ForEach(store.people) { person in
+                            row(person)
+                            Divider()
                         }
-                        Spacer()
-                        Button { badge = ShareBadge(kind: "Focus streak", value: days, date: Date()) } label: {
-                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44).charcoalButton()
-                        }.buttonStyle(BlockPress()).accessibilityLabel("Share streak").disabled(streak == 0)
-                    }.plate()
-                    friends
-                }.padding(.bottom, 30)
-            }
-        }.padding(.horizontal, 20)
-            .sheet(isPresented: $editing) { EditProfile(name: name, photo: local.photo).sheetStyle() }
-            .sheet(isPresented: $showingLive) { LiveFriendsView().sheetStyle() }
-            .sheet(item: $badge) { BadgeSheet(badge: $0).sheetStyle() }
-            .onChange(of: Friends.shared.openLive, initial: true) { _, open in
-                if open { showingLive = true; Friends.shared.openLive = false }
-            }
-    }
-
-    private var friends: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Friends").font(Style.heading(30))
-                Spacer()
-                Button { pasting.toggle(); link = ""; local.error = nil } label: {
-                    Image(systemName: pasting ? "xmark" : "plus").frame(width: 42, height: 42).charcoalButton()
-                }.buttonStyle(BlockPress()).accessibilityLabel("Add friend")
-            }
-            if pasting {
-                HStack {
-                    TextField("Paste a friend link", text: $link).textInputAutocapitalization(.never)
-                        .autocorrectionDisabled().tint(Style.mint)
-                    Button("Open") {
-                        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), local.receive(url) {
-                            pasting = false
-                        } else { local.error = "Paste a Block friend link." }
-                    }.foregroundStyle(Style.mint)
-                }.plate()
-            }
-            if let error = local.error { Text(error).font(.footnote).foregroundStyle(Style.mint) }
-            if let next = local.pending {
-                VStack {
-                    card(next)
-                    HStack {
-                        Button("Cancel") { local.pending = nil }
-                        Spacer()
-                        Button(local.cards.contains(where: { $0.id == next.id }) ? "Update streak" : "Add friend") {
-                            local.save([next] + local.cards.filter { $0.id != next.id })
-                        }.foregroundStyle(Style.mint)
-                    }.frame(minHeight: 44)
-                }.plate()
-            }
-            ForEach(local.cards) { item in
-                HStack {
-                    card(item)
-                    if removing == item.id {
-                        Button("Remove", role: .destructive) {
-                            local.save(local.cards.filter { $0.id != item.id })
-                            removing = nil
-                        }.font(.footnote)
+                        if let error = store.message {
+                            Text(error).font(.footnote).foregroundStyle(Style.mint)
+                        }
                     }
-                    Button { removing = removing == item.id ? nil : item.id } label: {
-                        Image(systemName: removing == item.id ? "xmark" : "ellipsis").frame(width: 34, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel("Manage " + item.name)
+                }.padding(.bottom, 12)
+            }.refreshable { await store.refresh(model) }
+            Action("Add a new friend", "person.2.fill") { store.message = nil; adding = true }
+        }.padding(.horizontal, 20).padding(.bottom, 18)
+            .sheet(isPresented: $editing) {
+                EditProfile(name: name, photo: local.source, crop: local.crop).sheetStyle()
+            }
+            .sheet(isPresented: $adding) { AddFriend(name: name).sheetStyle() }
+            .sheet(item: $selected) { person in FriendView(id: person.code).sheetStyle() }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    await store.refresh(model)
+                    do { try await Task.sleep(for: .seconds(30)) } catch { break }
                 }
             }
-            if !name.isEmpty, let url = FriendCard(id: local.id, name: name, days: streak, date: Date()).link {
-                ShareLink(item: url.absoluteString, preview: SharePreview("My Block streak")) {
-                    Label("Share friend link", systemImage: "link").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
-                        .foregroundStyle(.black).background(.white.gradient, in: Capsule())
-                }.buttonStyle(BlockPress())
-            } else {
-                Action("Add your name", "pencil") { editing = true }
-            }
-            Text("Links share your name and current streak. Send a new link to update it.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button { showingLive = true } label: {
-                HStack {
-                    Label("Live sharing", systemImage: "icloud")
-                    Spacer()
-                    Text(live ? "On" : "Optional").foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-        }
     }
 
-    private func card(_ item: FriendCard) -> some View {
-        HStack {
-            Avatar(name: item.name, size: 40)
-            VStack(alignment: .leading) {
-                Text(item.name).font(.headline).lineLimit(1)
-                Text(item.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private func row(_ person: Friend) -> some View {
+        HStack(spacing: 12) {
+            Avatar(name: person.name, size: 48, photo: person.image)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(person.status == "sent" ? person.code : person.name)
+                    .font(.headline).lineLimit(1)
+                switch person.status {
+                case "received": Text("Friend request").font(.caption).foregroundStyle(.secondary)
+                case "sent": Text("Request sent").font(.caption).foregroundStyle(.secondary)
+                default: Text("\(person.days) day streak").font(.subheadline).foregroundStyle(Style.mint)
+                }
             }
             Spacer()
-            Text("\(item.days) " + (item.days == 1 ? "day" : "days")).foregroundStyle(Style.mint)
-        }
+            if person.status == "friend" {
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            } else {
+                if person.status == "received" {
+                    Button { Task { await store.change("accept", code: person.code) } } label: {
+                        Image(systemName: "checkmark").foregroundStyle(Style.mint).frame(width: 44,height: 44).charcoalButton()
+                    }.accessibilityLabel("Accept")
+                }
+                Button { Task { await store.change("remove", code: person.code) } } label: {
+                    Image(systemName: "xmark").frame(width: 44,height: 44).charcoalButton()
+                }.accessibilityLabel(person.status == "received" ? "Decline" : "Cancel request")
+            }
+        }.buttonStyle(BlockPress()).disabled(store.busy).padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .onTapGesture { if person.status == "friend" { selected = person } }
+            .accessibilityAddTraits(person.status == "friend" ? .isButton : [])
     }
 }
 
-private struct EditProfile: View {
+private struct FriendView: View {
+    let id: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var store = Friends.shared
+    @State private var confirming = false
+    var body: some View {
+        VStack(spacing: 24) {
+            PanelHeader(title: "Friend") { dismiss() }
+            if let person = store.people.first(where: { $0.code == id && $0.status == "friend" }) {
+                Identity(name: person.name, photo: person.image, days: person.days)
+                Spacer()
+                if let error = store.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
+                if confirming {
+                    Action("Remove friend", "person.fill.xmark", light: false) {
+                        Task { if await store.change("remove", code: id) { dismiss() } }
+                    }
+                    Button("Cancel") { confirming = false }.foregroundStyle(.secondary)
+                } else {
+                    Button("Remove friend") { confirming = true }.foregroundStyle(.secondary)
+                }
+            } else { Text("Friend unavailable").foregroundStyle(.secondary); Spacer() }
+        }.padding(.horizontal, 20).padding(.bottom, 24).presentationDetents([.height(490), .large])
+    }
+}
+
+private struct AddFriend: View {
+    @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage("profileName") private var saved = ""
+    @State private var store = Friends.shared
     @State var name: String
-    @State var photo: UIImage?
-    @State private var item: PhotosPickerItem?
-    @State private var error: String?
-    @State private var loading = false
-    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @State private var code = ""
+    @State private var copied = false
+
     var body: some View {
-        VStack(spacing: 18) {
-            PanelHeader(title: "Edit profile") { dismiss() }
+        VStack(alignment: .leading, spacing: 20) {
+            PanelHeader(title: "Add a new friend") { dismiss() }
             ScrollView {
-                VStack(spacing: 18) {
-                    PhotosPicker(selection: $item, matching: .images) {
-                        Avatar(name: clean, size: 110, photo: photo)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "camera.fill").foregroundStyle(.black).frame(width: 36, height: 36)
-                                    .background(Style.mint, in: Circle())
-                            }
-                    }.buttonStyle(BlockPress()).accessibilityLabel("Choose photo")
-                    if loading { ProgressView() }
-                    if photo != nil { Button("Remove photo") { photo = nil; item = nil }.foregroundStyle(Style.mint) }
-                    if let error { Text(error).font(.footnote).foregroundStyle(Style.mint) }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Display name").font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 18) {
+                    if let mine = store.code {
+                        Text("Your code").font(.subheadline).foregroundStyle(.secondary)
+                        Button {
+                            UIPasteboard.general.string = mine
+                            copied = true
+                        } label: {
+                            HStack {
+                                Text(mine).font(.system(size: 23,weight: .medium,design: .monospaced)).tracking(2)
+                                Spacer()
+                                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            }.foregroundStyle(Style.mint).padding(.horizontal, 18).frame(height: 58).charcoalButton(radius: 19)
+                        }.buttonStyle(BlockPress()).accessibilityLabel("Copy " + mine)
+                        Divider().padding(.vertical, 6)
+                        Text("Friend’s code").font(.subheadline).foregroundStyle(.secondary)
+                        BlockField(placeholder: "Enter code", value: $code)
+                            .textInputAutocapitalization(.characters).keyboardType(.asciiCapable)
+                            .onChange(of: code) { _, text in code = String(text.uppercased().filter { "0123456789ABCDEF".contains($0) }.prefix(10)) }
+                        Action("Send request", "paperplane.fill") {
+                            Task { if await store.change("request", code: code) { dismiss() } }
+                        }.disabled(store.busy || code.count != 10 || code == mine)
+                    } else {
                         BlockField(placeholder: "Your name", value: $name)
+                        Text("Requests show your name. Friends you accept see your photo and streak. Your account is tied to this iPhone.")
+                            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Action("Get my code", "person.crop.circle") {
+                            saved = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task { await store.join(model) }
+                        }.disabled(store.busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }.padding(.top, 12)
+                    if store.busy { ProgressView() }
+                    if let error = store.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
+                }
             }
-            Action("Save changes", "checkmark") {
-                if LocalProfile.shared.portrait(photo) {
-                    saved = clean
-                    if Friends.shared.syncing { Task { await Friends.shared.update(model) } }
-                    dismiss()
-                } else { error = LocalProfile.shared.error }
-            }.disabled(loading || (clean.isEmpty && photo == nil && saved.isEmpty && LocalProfile.shared.photo == nil) ||
-                       (clean.isEmpty && Friends.shared.syncing) || clean.utf8.count > 256)
-        }.padding(.horizontal, 20).padding(.bottom, 18)
-            .task(id: item) {
-                guard let item else { loading = false; return }
-                loading = true
-                error = nil
-                do {
-                    guard let data = try await item.loadTransferable(type: Data.self), let source = UIImage(data: data),
-                          let reduced = await source.byPreparingThumbnail(ofSize: CGSize(width: 480, height: 480))
-                    else { throw CocoaError(.fileReadCorruptFile) }
-                    try Task.checkCancellation()
-                    photo = reduced
-                } catch { if !Task.isCancelled { self.error = "Couldn’t load this photo. Try another." } }
-                if !Task.isCancelled { loading = false }
-            }
+        }.padding(.horizontal, 20).presentationDetents([.height(510),.large])
     }
-    @Environment(Model.self) private var model
 }

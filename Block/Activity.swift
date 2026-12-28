@@ -159,11 +159,12 @@ private struct FocusGrid: View {
         HStack(spacing: 3) {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(0..<7, id: \.self) { row in
-                    Text(book.offset(start, by: row).formatted(.dateTime.weekday(.wide)))
+                    Text(["S","M","T","W","T","F","S"][row])
+                        .accessibilityLabel(book.offset(start, by: row).formatted(.dateTime.weekday(.wide)))
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(maxHeight: .infinity)
                 }
-            }.frame(width: 65, alignment: .leading)
+            }.frame(width: 15, alignment: .leading)
             ForEach(0..<weeks, id: \.self) { column in
                 VStack(spacing: 3) {
                     ForEach(0..<7, id: \.self) { row in

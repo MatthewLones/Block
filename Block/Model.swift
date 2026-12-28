@@ -395,7 +395,6 @@ enum Scan: String, Identifiable {
         guard !active else { return }
         clear()
         if save(BlockData()) {
-            Friends.shared.disconnect()
             LocalProfile.shared.reset()
             page = .home
             #if targetEnvironment(simulator) && DEBUG

@@ -64,17 +64,21 @@ struct ModeButton: View {
             else { model.choosingMode = true }
         } label: {
             HStack(spacing: 10) {
-                Text(model.data.symbol(for: name)).font(.title3)
+                if !summary { Text(model.data.symbol(for: name)).font(.title3) }
                 Text(name).font(.headline).lineLimit(1).truncationMode(.tail)
-                if summary {
-                    Spacer(minLength: 0)
-                    Text(model.data.summary).font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(2).multilineTextAlignment(.trailing).minimumScaleFactor(0.85)
+                if !summary {
+                    Image(systemName: model.active ? "lock.fill" : "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
                 }
-                Image(systemName: model.active ? "lock.fill" : "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
-            }.padding(.horizontal, 17).frame(minHeight: summary ? 56 : 50).charcoalButton()
+            }.padding(.horizontal, summary ? 42 : 17)
+                .frame(maxWidth: summary ? .infinity : nil, minHeight: summary ? 56 : 50)
+                .overlay(alignment: .trailing) {
+                    if summary {
+                        Image(systemName: model.active ? "lock.fill" : "chevron.down")
+                            .font(.caption.bold()).foregroundStyle(.secondary).padding(.trailing, 20)
+                    }
+                }.charcoalButton()
         }.buttonStyle(BlockPress()).disabled(!model.canEditModes && !(summary && model.active))
-            .accessibilityLabel("Focus mode, " + name + (summary ? ", " + model.data.summary : ""))
+            .accessibilityLabel("Focus mode, " + name)
             .accessibilityIdentifier("mode.menu")
     }
 }

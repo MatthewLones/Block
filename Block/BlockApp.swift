@@ -1,18 +1,13 @@
 import SwiftUI
 import FamilyControls
-import CloudKit
 
 @main
 struct BlockApp: App {
-    @UIApplicationDelegateAdaptor(BlockDelegate.self) private var delegate
     @State private var model = Model()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
             Root().environment(model).preferredColorScheme(.dark)
-                .onOpenURL { url in
-                    if LocalProfile.shared.receive(url) { Friends.shared.present = true }
-                }
                 .onChange(of: phase) { _, phase in
                     if phase == .active { model.refresh() }
                 }
@@ -22,16 +17,6 @@ struct BlockApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                     if phase == .active { Task { await Friends.shared.update(model) } }
-                }
-                .onChange(of: Friends.shared.present && model.step == .ready, initial: true) { _, present in
-                    if present {
-                        Friends.shared.present = false
-                        model.page = .activity
-                        model.profile = true
-                    }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
-                    Friends.shared.accountChanged()
                 }
         }
     }
@@ -95,9 +80,12 @@ struct Root: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete data", role: .destructive) {
                 haptics = true
-                model.deleteData()
+                Task {
+                    if await Friends.shared.erase() { model.deleteData() }
+                    else { model.message = "Connect to the internet to delete your Friends profile and local data." }
+                }
             }
-        } message: { Text("Erase your pairing, selection and history on this iPhone. This stops profile updates. Delete your iCloud profile separately in Profile → Friends.") }
+        } message: { Text("Erase your pairing, selections, history and Friends profile, including all friendships?") }
         #if targetEnvironment(simulator) && DEBUG
         .alert("Simulate a scan", isPresented: Binding(get: { model.scan != nil }, set: { _ in })) {
             Button("Sticker A") { model.message = model.finish(.read(Data([1,2,3,4,5,6,7]))) ?? model.message }
@@ -221,10 +209,7 @@ struct Home: View {
                     Action(model.active ? "Scan to unblock" : "Scan to block", "wave.3.right") {
                         model.read(model.active ? .stop : .start)
                     }.disabled(model.scan != nil)
-                    if model.active {
-                        Button("Lost your Block?") { model.confirmUnlock = true }
-                            .buttonStyle(.plain).font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 46)
-                    }
+
                 }.padding(.horizontal, 18).padding(.bottom, 16).frame(minHeight: geo.size.height)
             }.scrollBounceBehavior(.basedOnSize)
         }

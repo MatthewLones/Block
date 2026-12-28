@@ -1,381 +1,184 @@
-import SwiftUI
-import CloudKit
+import Foundation
+import UIKit
 
-// Accept private invitations on both a cold launch and an existing scene.
-final class BlockDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
-                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
-        config.delegateClass = ShareScene.self
-        return config
-    }
-}
-
-final class ShareScene: NSObject, UIWindowSceneDelegate {
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-        if let invitation = options.cloudKitShareMetadata { receive(invitation) }
-    }
-    func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith metadata: CKShare.Metadata) {
-        receive(metadata)
-    }
-    private func receive(_ metadata: CKShare.Metadata) {
-        Task { @MainActor in await Friends.shared.accept(metadata) }
-    }
-}
-
-private struct Friend: Identifiable {
-    let id: CKRecordZone.ID
-    let name: String
+struct Friend: Codable, Identifiable, Equatable {
+    let code, name, status: String
     let days: Int
-    let updated: Date
-
-    init?(_ record: CKRecord) {
-        guard record.recordType == "FocusProfile", let name = record["nickname"] as? String,
-              let days = record["days"] as? NSNumber, let updated = record["updatedDay"] as? Date else { return nil }
-        id = record.recordID.zoneID
-        self.name = String(name.prefix(24))
-        self.days = max(0, days.intValue)
-        self.updated = updated
+    let photo: Data?
+    var id: String { code }
+    var image: UIImage? {
+        guard let photo, photo.count <= 33000, let image = UIImage(data: photo),
+              image.size.width <= 512, image.size.height <= 512 else { return nil }
+        return image
     }
 }
 
-private struct Invitation: Identifiable {
-    let share: CKShare
-    var id: CKRecord.ID { share.recordID }
+struct Streak: Codable, Equatable {
+    let name: String
+    let days, expires: Int
+    let photo: Data?
+
+    init(name: String, book: DayBook, now: Date, photo: Data?) {
+        self.name = name
+        self.photo = photo
+        let today = book.calendar.startOfDay(for: now)
+        days = book.streak(now: now)
+        // A streak through yesterday remains current until the end of today.
+        expires = Int(book.offset(today, by: book.totals[today] == nil ? 1 : 2).timeIntervalSince1970)
+    }
 }
 
 @MainActor @Observable final class Friends {
     static let shared = Friends()
-    private let zoneName = "BlockStreak"
-    private let accountKey = "streakAccount"
-    private var zone: CKRecordZone { CKRecordZone(zoneName: zoneName) }
-    private var database: CKDatabase { CKContainer.default().privateCloudDatabase }
-    var present = false
-    var openLive = false
-    fileprivate var inviteError: String?
-    fileprivate var people: [Friend] = []
-    fileprivate var nickname = ""
-    fileprivate var message: String?
-    private(set) var revision = 0
-    var syncing: Bool { UserDefaults.standard.bool(forKey: "liveSharing") && UserDefaults.standard.string(forKey: accountKey) != nil }
+    private struct Account: Codable {
+        var token: String
+        var code: String?
+    }
+    private struct ResultBody: Decodable {
+        var code: String?
+        var people: [Friend]?
+        var error: String?
+        var ok: Bool?
+    }
+    private struct Problem: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+    private let session = URLSession(configuration: .ephemeral)
+    private let url = URL.applicationSupportDirectory.appending(path: "friend-account.json")
+    private var account: Account?
+    private var lastSent: Streak?
+    private var updating = false
+    private var needsUpdate = false
+    private var deleting = false
+    private(set) var busy = false
+    private(set) var people: [Friend] = []
+    var message: String?
+    var code: String? { account?.code }
+    var enrolled: Bool { account != nil }
 
-    func accountChanged() {
-        disconnect()
-        revision += 1
+    private init() {
+        if let raw = try? Data(contentsOf: url) { account = try? JSONDecoder().decode(Account.self, from: raw) }
     }
 
-    func disconnect() {
-        UserDefaults.standard.removeObject(forKey: accountKey)
-        UserDefaults.standard.removeObject(forKey: "liveSharing")
-        people = []
-        nickname = ""
+    private func store(_ value: Account) throws {
+        try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
+        account = value
     }
 
-    private func profile(_ id: CKRecordZone.ID) -> CKRecord.ID {
-        CKRecord.ID(recordName: "profile", zoneID: id)
-    }
-
-    private static func underlying(_ error: Error) -> CKError? {
-        guard let ck = error as? CKError else { return nil }
-        if ck.code == .partialFailure, let inner = ck.partialErrorsByItemID?.values.first {
-            return underlying(inner)
+    private func send(_ path: String, body: Data = Data("{}".utf8)) async throws -> ResultBody {
+        guard let root = Bundle.main.object(forInfoDictionaryKey: "FriendsService") as? String,
+              root.hasPrefix("https://"), let endpoint = URL(string: root + "/v1/" + path),
+              let token = account?.token else { throw Problem("Friends is unavailable in this build.") }
+        var request = URLRequest(url: endpoint, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard token == account?.token else { throw CancellationError() }
+        guard let http = response as? HTTPURLResponse,
+              let result = try? JSONDecoder().decode(ResultBody.self, from: data) else {
+            throw Problem("Friends is temporarily unavailable.")
         }
-        return ck
+        if path == "delete" && http.statusCode == 401 { return ResultBody(ok: true) }
+        guard http.statusCode == 200 else { throw Problem(result.error ?? "Please try again.") }
+        return result
     }
 
-    static func explain(_ error: Error) -> String {
-        switch underlying(error)?.code {
-        case .notAuthenticated: return "Sign in to iCloud in Settings for live invites."
-        case .networkFailure, .networkUnavailable: return "Offline. Reconnect to refresh friends."
-        case .permissionFailure: return "Check iCloud access for Block in Settings."
-        case .badContainer, .missingEntitlement: return "iCloud isn’t set up for this build."
-        case .quotaExceeded: return "Free up space in iCloud to share."
-        default: return "Couldn’t reach iCloud. Try again."
-        }
+    private func payload(_ model: Model) -> Streak {
+        let now = Date()
+        return Streak(name: UserDefaults.standard.string(forKey: "profileName") ?? "",
+                      book: model.book.including(model.data.started, now: now), now: now,
+                      photo: LocalProfile.shared.thumbnail)
     }
 
-    private func currentAccount() async throws -> String {
-        let container = CKContainer.default()
-        switch try await container.accountStatus() {
-        case .available: return try await container.userRecordID().recordName
-        case .noAccount: throw CKError(.notAuthenticated)
-        case .restricted: throw CKError(.permissionFailure)
-        default: throw CKError(.serviceUnavailable)
-        }
-    }
-
-    fileprivate func load() async throws {
-        let container = CKContainer.default()
-        let account = try await currentAccount()
-        if syncing && UserDefaults.standard.string(forKey: accountKey) != account { disconnect() }
-        // A recipient can follow someone without having a private zone of their own.
+    func join(_ model: Model) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        message = nil
         do {
-            if try await database.allRecordZones().contains(where: { $0.zoneID == zone.zoneID }),
-               let record = try await existingProfile() {
-                nickname = record["nickname"] as? String ?? ""
-            } else {
-                nickname = ""
-                UserDefaults.standard.removeObject(forKey: accountKey)
-                UserDefaults.standard.removeObject(forKey: "liveSharing")
+            let value = payload(model)
+            guard !value.name.isEmpty else { throw Problem("Choose a name first.") }
+            if account == nil {
+                let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+                try store(Account(token: token))
             }
-        } catch { message = Self.explain(error) }
-        let shared = container.sharedCloudDatabase
-        let zones = try await shared.allRecordZones().filter { $0.zoneID.zoneName == zoneName }
-        var list = [Friend]()
-        for zone in zones {
-            do {
-                let record = try await shared.record(for: profile(zone.zoneID))
-                if let friend = Friend(record) { list.append(friend) }
-            } catch {
-                if !Self.isMissing(error) { message = Self.explain(error) }
-            }
-        }
-        people = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    private static func isMissing(_ error: Error) -> Bool {
-        guard let code = underlying(error)?.code else { return false }
-        return [.unknownItem, .zoneNotFound, .userDeletedZone].contains(code)
-    }
-
-    private func existingProfile() async throws -> CKRecord? {
-        do { return try await database.record(for: profile(zone.zoneID)) }
-        catch where Self.isMissing(error) {
-            return nil
-        }
-    }
-
-    private func write(_ record: CKRecord, name: String, streak: Int) async throws {
-        let day = Calendar.current.startOfDay(for: Date())
-        if let saved = Friend(record), saved.days == streak, saved.updated == day, saved.name == name { return }
-        record["nickname"] = name
-        record["days"] = NSNumber(value: streak)
-        record["updatedDay"] = day
-        _ = try await database.save(record)
-    }
-
-    fileprivate func save(_ name: String, streak: Int) async throws {
-        let account = try await currentAccount()
-        let zones = try await database.allRecordZones()
-        if !zones.contains(where: { $0.zoneID == zone.zoneID }) {
-            _ = try await database.save(zone)
-        }
-        let record = try await existingProfile() ?? CKRecord(recordType: "FocusProfile", recordID: profile(zone.zoneID))
-        try await write(record, name: name, streak: streak)
-        UserDefaults.standard.set(account, forKey: accountKey)
-        UserDefaults.standard.set(true, forKey: "liveSharing")
-        nickname = name
-    }
-
-    fileprivate func rename(_ name: String, streak: Int) async throws {
-        guard let owner = UserDefaults.standard.string(forKey: accountKey),
-              try await currentAccount() == owner, let record = try await existingProfile() else { return }
-        try await write(record, name: name, streak: streak)
-        nickname = name
+            let result = try await send("join", body: JSONEncoder().encode(value))
+            guard var owner = account, let code = result.code else { throw Problem("Couldn’t create a friend code.") }
+            owner.code = code
+            try store(owner)
+            lastSent = value
+            try await fetch()
+        } catch { report(error) }
     }
 
     func update(_ model: Model) async {
-        guard syncing, let owner = UserDefaults.standard.string(forKey: accountKey) else { return }
-        do {
-            guard try await CKContainer.default().userRecordID().recordName == owner else { disconnect(); return }
-            guard let record = try await existingProfile(), let saved = Friend(record) else { disconnect(); return }
-            guard !Task.isCancelled, UserDefaults.standard.string(forKey: accountKey) == owner else { return }
-            let now = Date()
-            let current = UserDefaults.standard.string(forKey: "profileName") ?? saved.name
-            try await write(record, name: current, streak: model.book.including(model.data.started, now: now).streak(now: now))
-        } catch {
-            if !Task.isCancelled { message = "Couldn’t update your streak." }
+        guard code != nil, !deleting else { return }
+        if updating { needsUpdate = true; return }
+        updating = true
+        defer { updating = false }
+        repeat {
+            needsUpdate = false
+            let value = payload(model)
+            guard value != lastSent, !value.name.isEmpty, !deleting else { return }
+            do {
+                _ = try await send("sync", body: JSONEncoder().encode(value))
+                lastSent = value
+            } catch {
+                report(error)
+                if needsUpdate { Task { await self.update(model) } }
+                return
+            }
+        } while needsUpdate
+    }
+
+    private func report(_ error: Error) {
+        if !Task.isCancelled && !(error is CancellationError) {
+            message = (error as? Problem)?.errorDescription ?? "Couldn’t connect. Try again."
         }
     }
 
-    fileprivate func invite() async throws -> Invitation {
-        let current = try await database.recordZone(for: zone.zoneID)
-        let record: CKRecord
-        if let reference = current.share {
-            record = try await database.record(for: reference.recordID)
-        } else {
-            let share = CKShare(recordZoneID: current.zoneID)
-            share.publicPermission = .none
-            share[CKShare.SystemFieldKey.title] = "Block streak"
-            record = try await database.save(share)
-        }
-        guard let share = record as? CKShare else { throw CKError(.internalError) }
-        return Invitation(share: share)
+    private func fetch() async throws {
+        let result = try await send("list")
+        if let list = result.people { people = list }
     }
 
-    func accept(_ metadata: CKShare.Metadata) async {
-        guard metadata.containerIdentifier == CKContainer.default().containerIdentifier,
-              metadata.share.recordID.zoneID.zoneName == zoneName else { return }
-        do {
-            _ = try await CKContainer.default().accept(metadata)
-            revision += 1
-        } catch { inviteError = "Couldn’t join. Ask for a new invitation." }
-        openLive = true
-        present = true
+    func refresh(_ model: Model) async {
+        guard code != nil, !busy, !deleting else { return }
+        message = nil
+        await update(model)
+        do { try await fetch() } catch { report(error) }
     }
 
-    fileprivate func removeProfile() async throws {
-        _ = try await database.deleteRecordZone(withID: zone.zoneID)
-        UserDefaults.standard.removeObject(forKey: accountKey)
-        UserDefaults.standard.removeObject(forKey: "liveSharing")
-        nickname = ""
-    }
-
-    fileprivate func leave(_ id: CKRecordZone.ID) async throws {
-        _ = try await CKContainer.default().sharedCloudDatabase.deleteRecordZone(withID: id)
-        people.removeAll { $0.id == id }
-    }
-}
-
-struct LiveFriendsView: View {
-    @Environment(Model.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @AppStorage("profileName") private var name = ""
-    @State private var store = Friends.shared
-    @AppStorage("liveSharing") private var live = false
-    @State private var busy = false
-    @State private var invitation: Invitation?
-    @State private var deleting = false
-    @State private var leaving: Friend?
-    private var streak: Int {
-        let now = Date()
-        return model.book.including(model.data.started, now: now).streak(now: now)
-    }
-
-    var body: some View {
-        VStack(spacing: 16) {
-            PanelHeader(title: "Live sharing") { dismiss() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("iCloud shares your name, streak and update day with people you invite.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if live {
-                        Button("Pause updates") { live = false }.foregroundStyle(Style.mint)
-                    }
-                    friends
-                }
-            }.refreshable { await refresh() }
-        }.padding(.horizontal, 20)
-            .task(id: store.revision) { await refresh() }
-            .onChange(of: phase) { _, value in
-                if value == .active && invitation == nil { Task { await refresh() } }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in invitation = nil }
-            .sheet(item: $invitation, onDismiss: { Task { await refresh() } }) { InviteSheet(invitation: $0) }
-            .alert("Delete your iCloud profile?", isPresented: $deleting) {
-                Button("Delete profile", role: .destructive) { Task { await perform { try await store.removeProfile() } } }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("Everyone loses access to your streak. Your name and sessions stay on this phone.") }
-            .alert("Stop following?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })) {
-                Button("Stop following", role: .destructive) {
-                    if let id = leaving?.id { Task { await perform { try await store.leave(id) } } }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("You’ll need another invitation to see their streak again.") }
-    }
-
-    private var friends: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Friends").font(Style.heading(30))
-                Spacer()
-                if busy { ProgressView() }
-                Menu {
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
-                    if !store.nickname.isEmpty {
-                        Button("Manage access", systemImage: "person.2") {
-                            Task { await perform { invitation = try await store.invite() } }
-                        }
-                        Button("Delete iCloud profile", systemImage: "trash", role: .destructive) { deleting = true }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44).charcoalButton()
-                }.accessibilityLabel("Manage friends").disabled(busy)
-            }
-            ForEach(store.people) { friend in
-                HStack(spacing: 12) {
-                    Avatar(name: friend.name, size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(friend.name).font(.headline).lineLimit(1)
-                        Text(friend.updated.formatted(.dateTime.month(.abbreviated).day()))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(friend.days) " + (friend.days == 1 ? "day" : "days")).foregroundStyle(Style.mint)
-                    Menu { Button("Stop following", role: .destructive) { leaving = friend } } label: {
-                        Image(systemName: "ellipsis").frame(width: 38, height: 44)
-                    }.accessibilityLabel("Manage " + friend.name)
-                }
-                Divider()
-            }
-            Action("Invite a friend", "person.badge.plus") {
-                invite()
-            }.disabled(busy || name.isEmpty)
-            if name.isEmpty { Text("Add your name in Edit profile first.").font(.footnote).foregroundStyle(.secondary) }
-            if let message = store.message {
-                HStack {
-                    Text(message).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Retry") { Task { await refresh() } }.foregroundStyle(Style.mint).disabled(busy)
-                }.font(.footnote)
-            } else {
-                Text("Open a friend’s invite to see their live streak.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func invite() {
-        Task {
-            await perform {
-                try await store.save(name, streak: streak)
-                invitation = try await store.invite()
-            }
-        }
-    }
-
-    private func refresh() async {
-        await perform {
-            try await store.load()
-            if name.isEmpty && store.syncing { name = store.nickname }
-            if store.syncing && !name.isEmpty && name != store.nickname {
-                try await store.rename(name, streak: streak)
-            }
-        }
-    }
-
-    private func perform(_ operation: () async throws -> Void) async {
-        guard !busy else { return }
-        #if targetEnvironment(simulator) && DEBUG
-        store.message = "Use an iPhone for live invites."
-        #else
+    @discardableResult
+    func change(_ action: String, code: String) async -> Bool {
+        guard !busy, !deleting else { return false }
         busy = true
         defer { busy = false }
-        store.message = store.inviteError
-        store.inviteError = nil
-        do { try await operation() }
-        catch {
-            if !Task.isCancelled { store.message = Friends.explain(error) }
-        }
-        #endif
+        message = nil
+        do {
+            let body = try JSONEncoder().encode(["code": code])
+            guard try await send(action, body: body).ok == true else { return false }
+            try await fetch()
+            return true
+        } catch { report(error); return false }
     }
-}
 
-private struct InviteSheet: UIViewControllerRepresentable {
-    let invitation: Invitation
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIViewController(context: Context) -> UICloudSharingController {
-        let controller = UICloudSharingController(share: invitation.share, container: .default())
-        controller.availablePermissions = [.allowPrivate, .allowReadOnly]
-        controller.delegate = context.coordinator
-        return controller
-    }
-    func updateUIViewController(_ controller: UICloudSharingController, context: Context) {}
-    final class Coordinator: NSObject, UICloudSharingControllerDelegate {
-        func itemTitle(for csc: UICloudSharingController) -> String? { "Block streak" }
-        func cloudSharingController(_ csc: UICloudSharingController, failedToSaveShareWithError error: Error) {
-            Task { @MainActor in Friends.shared.message = "Couldn’t save the invitation. Try again." }
-        }
+    func erase() async -> Bool {
+        guard account != nil else { return true }
+        guard !busy, !deleting else { return false }
+        deleting = true
+        defer { deleting = false }
+        do {
+            guard try await send("delete").ok == true else { return false }
+            try FileManager.default.removeItem(at: url)
+            account = nil
+            people = []
+            lastSent = nil
+            message = nil
+            return true
+        } catch { report(error); return false }
     }
 }

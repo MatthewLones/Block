@@ -30,6 +30,7 @@ struct PickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = FamilyActivitySelection(includeEntireCategory: true)
     @State private var groups: [CategoryGroup] = []
+    @State private var changes = PickerChanges()
     @State private var examples = Set<String>()
     private var empty: Bool {
         #if targetEnvironment(simulator) && DEBUG
@@ -69,7 +70,7 @@ struct PickerSheet: View {
             }
             #else
             FamilyActivityPicker(selection: Binding(get: { draft }, set: { updated in
-                groups = CategoryGroup.updated(groups, from: draft, to: updated)
+                groups = changes.apply(groups, from: draft, to: updated, at: Date.timeIntervalSinceReferenceDate)
                 draft = updated
             }))
             #endif
@@ -159,7 +160,9 @@ struct CategorySection<Title: View, Items: View>: View {
 struct SelectionTree: View {
     let data: BlockData
     private var choices: FamilyActivitySelection { data.selection }
-    private var groups: [CategoryGroup] { data.groups ?? [] }
+    private var groups: [CategoryGroup] {
+        CategoryGroup.resolved(data.groups ?? [], selection: choices, known: (data.otherModes ?? []).flatMap { $0.groups ?? [] })
+    }
     private var looseApps: Set<ApplicationToken> {
         choices.applicationTokens.subtracting(groups.flatMap(\.apps))
     }
@@ -173,6 +176,7 @@ struct SelectionTree: View {
         ForEach(Array(sites), id: \.self) { Label($0) }
     }
     @State private var organizing: CategoryGroup?
+    @State private var matching = false
     private func section(_ title: String, count: Int) -> some View {
         HStack {
             Text(title).font(Style.heading(26))
@@ -185,7 +189,14 @@ struct SelectionTree: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !choices.categoryTokens.isEmpty {
-                section("Categories", count: choices.categoryTokens.count)
+                HStack {
+                    Text("Categories").font(Style.heading(26))
+                    Spacer()
+                    if model.canEditModes && (!looseApps.isEmpty || !looseSites.isEmpty) {
+                        Button("Match apps") { matching = true }
+                            .foregroundStyle(Style.mint).font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                }
                 ForEach(Array(choices.categoryTokens), id: \.self) { token in
                     let group = groups.first(where: { $0.category == token }) ?? CategoryGroup(category: token, apps: [], sites: [])
                     CategoryRow(group: group, editable: model.canEditModes) { organizing = group }
@@ -202,6 +213,7 @@ struct SelectionTree: View {
                 entries([], looseSites)
             }
         }
+        .sheet(isPresented: $matching) { MatchApps(choices: choices, groups: groups).sheetStyle() }
         .sheet(item: $organizing) { group in
             OrganizeCategory(group: group, choices: choices).sheetStyle()
         }
@@ -316,5 +328,52 @@ private struct OrganizeCategory: View {
                     .font(.title3).foregroundStyle(selected ? Style.mint : Color.secondary)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+// Rebuild a legacy selection's missing membership by comparing one isolated
+// whole category at a time. Never replace or broaden the saved shields.
+private struct MatchApps: View {
+    @Environment(Model.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let choices: FamilyActivitySelection
+    let groups: [CategoryGroup]
+    @State private var sample = FamilyActivitySelection(includeEntireCategory: true)
+    @State private var matched = Set<ActivityCategoryToken>()
+    private var candidate: CategoryGroup? {
+        guard sample.categoryTokens.count == 1, let category = sample.categoryTokens.first,
+              choices.categoryTokens.contains(category) else { return nil }
+        let apps = choices.applicationTokens.intersection(sample.applicationTokens)
+        let sites = choices.webDomainTokens.intersection(sample.webDomainTokens)
+        guard !apps.isEmpty || !sites.isEmpty else { return nil }
+        return CategoryGroup(category: category, apps: apps, sites: sites,
+                             emoji: groups.first(where: { $0.category == category })?.emoji)
+    }
+    var body: some View {
+        VStack(spacing: 14) {
+            PanelHeader(title: "Match apps") { dismiss() }.padding(.horizontal, 20)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Select one whole category below to group its apps and sites. Your block list stays the same.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ForEach(Array(choices.categoryTokens), id: \.self) { token in
+                    HStack {
+                        Label(token)
+                        Spacer()
+                        if matched.contains(token) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.mint) }
+                    }
+                }
+                if sample.categoryTokens.count > 1 {
+                    Text("Choose one category at a time.").foregroundStyle(Style.mint).font(.footnote)
+                }
+            }.padding(.horizontal, 20).frame(maxWidth: .infinity, alignment: .leading)
+            FamilyActivityPicker(selection: $sample).id(matched.count)
+            Action("Group matching apps", "square.stack.3d.up") {
+                guard let candidate else { return }
+                model.organize(candidate)
+                matched.insert(candidate.category)
+                sample = FamilyActivitySelection(includeEntireCategory: true)
+                if matched == choices.categoryTokens { dismiss() }
+            }.disabled(candidate == nil).padding(.horizontal, 20).padding(.bottom, 16)
+        }
     }
 }

@@ -24,13 +24,13 @@ Set your development team and unique bundle identifiers in Signing & Capabilitie
 3. Check the timer after relaunch. The halves roll together on lock and separate on unlock. Tap the cube to replay the movement without changing the session. The outer ring traces one hour per lap in all builds. Up to four inner rings show completed hours. The timer keeps the full elapsed time. Toggle haptics in Settings. Reduce Motion skips the spin.
 4. Tap **Scan to unblock** and scan the same sticker. Check that the app reopens and the session appears in Activity.
 
-**Recovery** — Use a paired spare or **Lost your Block? → Unblock now**. You can also revoke access in iPhone Screen Time settings. This is a voluntary focus tool. The tag identifier is a convenience check and can be copied.
+**Recovery** — Use a paired spare or **Settings → Lost your Block? → Unblock now**. You can also revoke access in iPhone Screen Time settings. This is a voluntary focus tool. The tag identifier is a convenience check and can be copied.
 
 ## Focus modes
 
 Your original selection becomes **Home**. Tap the mode button above Scan to switch lists. Under **Apps → New mode**, pick a preset or name your own mode, choose an emoji and tap Choose apps. Apple’s Screen Time picker handles app, category and website selection. While a session runs, the mode button opens the list read-only. All modes share a sticker and streak.
 
-The pencil next to a category lets you choose an emoji and nest selected apps and sites underneath it. Screen Time returns separate sets of tokens. When there’s no clear match, items stay under Apps or Websites. Moving them only affects the layout. Use Edit selection to change restrictions.
+Block nests apps and websites added with a single category. It reuses unambiguous matches across modes. For a legacy selection, tap **Match apps**, select one whole category and tap **Group matching apps**. Repeat for each category. This changes grouping only. The pencil allows fine adjustments. Apple supplies separate private tokens, so Block leaves uncertain matches separate.
 
 Run `sh Tests/modes.sh` for upgrade, switching, persistence and session lock checks.
 
@@ -38,13 +38,13 @@ Run `sh Tests/modes.sh` for upgrade, switching, persistence and session lock che
 
 Select a day in the 13-week grid. Swipe right for earlier weeks or left for later weeks. You can also use the arrows or tap Today to return. Sessions appear eight at a time initially. Dates use local midnight, including daylight saving time. A session that crosses midnight contributes just its portion to each day. The streak counts consecutive days with focus time, including a streak through yesterday until today ends. Tap a duration or the streak share button to preview an image. The preview contains the day and duration or streak, without your app list.
 
-Choose **Activity → Profile → Edit profile**. The display name and optional photo stay on this iPhone until you choose to share. Photos are local only. **Share friend link** sends a snapshot of your name, streak, date and random profile ID. Anyone with the link can read or copy it. Open a link in Block or tap + and paste it, then confirm to add or update the friend. Snapshots are self-reported. Send a fresh link to update a streak.
+Open **Activity → Profile** and tap the photo or pencil. Choose a photo, pinch or use the zoom slider, and drag to center the crop. The larger source image stays local.
 
-**Live sharing** is optional and requires iCloud. Opening that section checks for existing invitations. Inviting someone saves your name, streak and update day in your iCloud account and enables updates. Apple may show participant identities. Invite each other to share both ways. The Friends menu inside Live sharing lets you manage access and delete the shared profile. Deleting local data stops updates and leaves the iCloud copy intact. Test live sharing with two distinct Apple accounts in the same environment.
+Both people choose **Add a new friend → Get my code** once. Tap your code to copy. One person enters the other’s code and sends a request. The recipient accepts in Profile. Tap a friend to see their profile or remove them. Streaks sync on use, and Profile refreshes every 30 seconds while open. Pull down to refresh sooner.
 
-Run `sh Tests/friends.sh` for link validation, confirmation and category grouping checks.
+Friends uses Cloudflare Workers and D1. It needs no iCloud storage. Enrollment uploads your display name, cropped thumbnail, streak and expiry. The account belongs to this installation. Delete your Friends profile in Edit profile before uninstalling. The old iCloud service is unused except for a manual deletion control for previous participants under Help. See [server setup](Backend/README.md) to host a separate deployment.
 
-For device builds, enable iCloud with CloudKit and associate a private container matching the entitlement. Save one profile in development to create the FocusProfile record type, then verify a private share with two devices. Deploy the schema to production before TestFlight. Simulation uses no iCloud. Run `sh Tests/day-report.sh` for the 10,000-session and daylight saving tests.
+Run `sh Tests/friends.sh` for crop boundaries, expiry, grouping and sync fields. Run `sh Tests/day-report.sh` for time changes and 10,000 sessions.
 
 ## Print the enclosure
 
@@ -59,4 +59,4 @@ One 25 mm sticker sits inside the lid. Download the height picker and open it lo
 - Block reads the sticker identifier without writing to the tag. Pairing, Screen Time selections and session records stay on the device. Delete them in Settings between sessions.
 - Activity totals measure how long sessions ran. Block does not inspect which apps you used.
 - The system picker returns separate sets of opaque tokens. Block groups items added alongside a newly selected category. Older selections may need the category deselected and reselected. Long-press a nested item and choose Show separately to correct a grouping. Display groups never control enforcement.
-- No analytics or third-party dependencies. Only optional live sharing uses iCloud.
+- No analytics or third-party dependencies. Only optional Friends uses the Cloudflare service.
