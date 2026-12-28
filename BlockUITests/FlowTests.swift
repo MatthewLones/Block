@@ -86,7 +86,14 @@ import XCTest
         setupBlock()
         tap("tab.apps")
         tap("New mode")
+        present("Work")
+        let editor = XCTAttachment(screenshot: app.screenshot())
+        editor.name = "New mode"
+        editor.lifetime = .keepAlways
+        add(editor)
         tap("Work")
+        tap("Choose apps")
+        present("Save")
         XCTAssertFalse(app.buttons["Save"].isEnabled)
         tap("Videos")
         tap("Save")
@@ -104,27 +111,38 @@ import XCTest
         tap("tab.apps")
         XCTAssertTrue(app.staticTexts["Videos"].waitForExistence(timeout: 5))
         tap("mode.menu")
+        present("Home")
+        let modes = XCTAttachment(screenshot: app.screenshot())
+        modes.name = "Switch modes"
+        modes.lifetime = .keepAlways
+        add(modes)
         tap("Home")
         XCTAssertTrue(app.staticTexts["Community"].waitForExistence(timeout: 6))
         tap("tab.home")
         tap("Scan to block")
         tap("Sticker A")
         present("Scan to unblock")
+        XCTAssertFalse(app.buttons["Profile"].firstMatch.exists && app.buttons["Profile"].firstMatch.isHittable)
+        tap("mode.menu")
+        present("Back to session")
         XCTAssertFalse(app.buttons["mode.menu"].firstMatch.isEnabled)
+        tap("tab.activity")
         tap("Profile")
-        present("Invite a friend")
-        tap("Edit name")
-        let field = app.alerts.textFields.firstMatch
+        tap("Edit profile")
+        present("Choose photo")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("Sam")
-        tap("Save")
-        present("Invite a friend")
+        tap("Save changes")
+        present("Share friend link")
         let profile = XCTAttachment(screenshot: app.screenshot())
         profile.name = "Profile"
         profile.lifetime = .keepAlways
         add(profile)
-        tap("Done")
+        tap("Close")
+        tap("tab.home")
         tap("Scan to unblock")
         tap("Sticker A")
         present("Scan to block")
@@ -161,8 +179,8 @@ import XCTest
         present("Share badge")
         tap("Done")
         tap("Profile")
-        present("Invite a friend")
-        present("Done")
+        present("Edit profile")
+        present("Close")
     }
 
     func testBackupAndGroups() {

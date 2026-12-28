@@ -55,8 +55,6 @@ struct SettingsScreen: View {
                     Button("Simulate revoked access") { model.revoke() }.font(.footnote).tint(.secondary)
                     #endif
                 }.plate()
-                Text("Block \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(.horizontal, 18).padding(.bottom, 30)
         }
     }
@@ -73,7 +71,6 @@ struct SettingsScreen: View {
 
 struct Help: View {
     @Environment(Model.self) private var model
-    @State private var manage = false
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(spacing: 0) {
@@ -92,13 +89,8 @@ struct Help: View {
                     Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? on the Home screen, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
-                    Text("Block keeps your paired sticker identifiers, focus modes, display name and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Optional Friends profiles use iCloud to share a name, streak and update day. Apple may also show participant identities.").foregroundStyle(.secondary)
-                    Text("To erase local data, end any active session and choose Delete local data in Block’s settings. Manage your optional iCloud profile separately.").foregroundStyle(.secondary)
-                    Button("Manage iCloud profile") { manage = true }
-                        .foregroundStyle(Style.mint).frame(minHeight: 44)
-                        .sheet(isPresented: $manage) {
-                            ProfileView().sheetStyle()
-                        }
+                    Text("Block keeps your paired sticker identifiers, focus modes, profile photo, display name and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Friend links contain a name, streak, date and random profile ID. Anyone with the link can read it. Optional live sharing uses iCloud for the name, streak and date. Apple may also show participant identities.").foregroundStyle(.secondary)
+                    Text("To erase local data, end any active session and choose Delete local data in Block’s settings. Manage live sharing in Activity → Profile.").foregroundStyle(.secondary)
                 }.padding(.bottom, 32)
             }
         }.padding(.horizontal, 22)

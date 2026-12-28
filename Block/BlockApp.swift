@@ -10,6 +10,9 @@ struct BlockApp: App {
     var body: some Scene {
         WindowGroup {
             Root().environment(model).preferredColorScheme(.dark)
+                .onOpenURL { url in
+                    if LocalProfile.shared.receive(url) { Friends.shared.present = true }
+                }
                 .onChange(of: phase) { _, phase in
                     if phase == .active { model.refresh() }
                 }
@@ -23,6 +26,7 @@ struct BlockApp: App {
                 .onChange(of: Friends.shared.present && model.step == .ready, initial: true) { _, present in
                     if present {
                         Friends.shared.present = false
+                        model.page = .activity
                         model.profile = true
                     }
                 }
@@ -67,7 +71,8 @@ struct Root: View {
         .animation(reduced ? nil : .smooth(duration: 0.25), value: model.step)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: model.scanPulse) { _, _ in haptics }
         .sensoryFeedback(.success, trigger: model.feedback) { _, _ in haptics }
-        .sheet(isPresented: $model.creatingMode) { PickerSheet(creating: true).sheetStyle() }
+        .sheet(isPresented: $model.creatingMode) { ModeEditor().sheetStyle() }
+        .sheet(isPresented: $model.choosingMode) { ModeSwitcher().sheetStyle() }
         .sheet(isPresented: $model.profile) { ProfileView().sheetStyle() }
         .sheet(isPresented: $model.picking) { PickerSheet().sheetStyle() }
         .sheet(isPresented: $model.showHelp) { Help().sheetStyle() }
@@ -195,10 +200,7 @@ struct Home: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
-                    HStack {
-                        Heading("Block")
-                        ProfileButton()
-                    }
+                    Heading("Block")
                     Spacer(minLength: 6)
                     Button { model.replayTurn() } label: {
                         BlockFace(start: model.data.started, home: true,
@@ -215,17 +217,7 @@ struct Home: View {
                             .multilineTextAlignment(.center).accessibilityIdentifier("clock")
                     }
                     Spacer(minLength: 24)
-                    HStack(spacing: 10) {
-                        ModeMenu()
-                        Button { model.page = .apps } label: {
-                            HStack(spacing: 6) {
-                                Spacer(minLength: 0)
-                                Text(model.data.summary).lineLimit(2).minimumScaleFactor(0.78)
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                            }.font(.subheadline.weight(.medium)).padding(.horizontal, 14)
-                                .frame(minHeight: 52).charcoalButton()
-                        }.buttonStyle(BlockPress())
-                    }.padding(.bottom, 12)
+                    ModeButton(summary: true).padding(.bottom, 12)
                     Action(model.active ? "Scan to unblock" : "Scan to block", "wave.3.right") {
                         model.read(model.active ? .stop : .start)
                     }.disabled(model.scan != nil)

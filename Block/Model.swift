@@ -12,6 +12,7 @@ struct Session: Identifiable, Codable {
 
 struct FocusMode: Codable {
     let name: String
+    var emoji: String?
     var selection: FamilyActivitySelection
     var groups: [CategoryGroup]?
     #if targetEnvironment(simulator) && DEBUG
@@ -21,6 +22,19 @@ struct FocusMode: Codable {
 
 struct BlockData: Codable {
     // Keep the selected list in its original fields for upgrades and shield restoration.
+    var modeEmoji: String?
+    func symbol(for name: String) -> String {
+        let custom = name == mode ? modeEmoji : otherModes?.first(where: { $0.name == name })?.emoji
+        if let custom { return custom }
+        switch name.lowercased() {
+        case "home": return "🏡"
+        case "work": return "💼"
+        case "play": return "🎮"
+        case "study": return "📚"
+        case "sleep": return "🌙"
+        default: return "🎯"
+        }
+    }
     var modeName: String?
     var otherModes: [FocusMode]?
     var mode: String { modeName ?? "Home" }
@@ -32,7 +46,7 @@ struct BlockData: Codable {
     }
 
     private var snapshot: FocusMode {
-        var result = FocusMode(name: mode, selection: selection, groups: groups)
+        var result = FocusMode(name: mode, emoji: modeEmoji, selection: selection, groups: groups)
         #if targetEnvironment(simulator) && DEBUG
         result.examples = examples
         #endif
@@ -42,6 +56,7 @@ struct BlockData: Codable {
     mutating func beginMode(_ name: String) {
         otherModes = (otherModes ?? []) + [snapshot]
         modeName = name
+        modeEmoji = nil
     }
 
     mutating func activate(_ name: String, discardingCurrent: Bool = false) -> Bool {
@@ -50,6 +65,7 @@ struct BlockData: Codable {
         let target = saved.remove(at: index)
         if !discardingCurrent { saved.append(snapshot) }
         modeName = target.name
+        modeEmoji = target.emoji
         selection = target.selection
         groups = target.groups
         #if targetEnvironment(simulator) && DEBUG
@@ -110,14 +126,10 @@ enum Scan: String, Identifiable {
         }
     }
     private(set) var scanPulse = 0
-    func showSeparately(app: ApplicationToken? = nil, site: WebDomainToken? = nil) {
+    func organize(_ group: CategoryGroup) {
+        guard canEditModes, data.selection.categoryTokens.contains(group.category) else { return }
         var next = data
-        guard var groups = next.groups else { return }
-        for index in groups.indices {
-            if let app { groups[index].apps.remove(app) }
-            if let site { groups[index].sites.remove(site) }
-        }
-        next.groups = groups
+        next.groups = CategoryGroup.assign(group, in: next.groups ?? [], selection: next.selection)
         save(next)
     }
     private(set) var allowed = false
@@ -125,6 +137,7 @@ enum Scan: String, Identifiable {
     var working = false
     var picking = false
     var creatingMode = false
+    var choosingMode = false
     var profile = false
     var showHelp = false
     var confirmUnlock = false
@@ -224,7 +237,9 @@ enum Scan: String, Identifiable {
         next.started = nil
         next.otherModes = nil
         next.modeName = nil
+        next.modeEmoji = nil
         creatingMode = false
+        choosingMode = false
         next.groups = nil
         next.selection = FamilyActivitySelection(includeEntireCategory: true)
         #if targetEnvironment(simulator) && DEBUG
@@ -268,20 +283,22 @@ enum Scan: String, Identifiable {
         if save(next) { feedback += 1 }
     }
 
-    func renameMode(_ name: String) {
+    func renameMode(_ name: String, emoji: String) {
         guard canEditModes, data.permits(name, renaming: true) else { return }
         var next = data
         next.modeName = name
+        next.modeEmoji = emoji
         save(next)
     }
 
     func select(_ choice: FamilyActivitySelection, groups: [CategoryGroup], examples: Set<String> = [],
-                creating name: String? = nil) {
+                creating name: String? = nil, emoji: String? = nil) {
         guard canEditModes else { return }
         var next = data
         if let name {
             guard next.permits(name) else { return }
             next.beginMode(name)
+            next.modeEmoji = emoji
         }
         next.selection = choice
         next.groups = groups
@@ -379,7 +396,7 @@ enum Scan: String, Identifiable {
         clear()
         if save(BlockData()) {
             Friends.shared.disconnect()
-            UserDefaults.standard.removeObject(forKey: "profileName")
+            LocalProfile.shared.reset()
             page = .home
             #if targetEnvironment(simulator) && DEBUG
             allowed = false

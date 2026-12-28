@@ -28,7 +28,9 @@ Set your development team and unique bundle identifiers in Signing & Capabilitie
 
 ## Focus modes
 
-Your original selection becomes **Home**. Choose **Apps → New mode**, name it and pick its apps, categories or sites. Tap the mode name on Home or Apps to switch, rename or delete. The selected list stays fixed until you end the session. All modes use the same sticker and contribute to the same streak.
+Your original selection becomes **Home**. Tap the mode button above Scan to switch lists. Under **Apps → New mode**, pick a preset or name your own mode, choose an emoji and tap Choose apps. Apple’s Screen Time picker handles app, category and website selection. While a session runs, the mode button opens the list read-only. All modes share a sticker and streak.
+
+The pencil next to a category lets you choose an emoji and nest selected apps and sites underneath it. Screen Time returns separate sets of tokens. When there’s no clear match, items stay under Apps or Websites. Moving them only affects the layout. Use Edit selection to change restrictions.
 
 Run `sh Tests/modes.sh` for upgrade, switching, persistence and session lock checks.
 
@@ -36,9 +38,11 @@ Run `sh Tests/modes.sh` for upgrade, switching, persistence and session lock che
 
 Select a day in the 13-week grid. Swipe right for earlier weeks or left for later weeks. You can also use the arrows or tap Today to return. Sessions appear eight at a time initially. Dates use local midnight, including daylight saving time. A session that crosses midnight contributes just its portion to each day. The streak counts consecutive days with focus time, including a streak through yesterday until today ends. Tap a duration or the streak share button to preview an image. The preview contains the day and duration or streak, without your app list.
 
-Tap the profile in the top right of Home or Activity. Edit your name or share a streak image without iCloud. **Invite a friend** saves your name, streak and update day to iCloud and opens Apple’s private sharing sheet. People you invite have read-only access. Block updates your streak as you use the app. Apple may show participant identities. Open an invitation to follow someone, then invite them back for two-way sharing. Pull down to refresh.
+Choose **Activity → Profile → Edit profile**. The display name and optional photo stay on this iPhone until you choose to share. Photos are local only. **Share friend link** sends a snapshot of your name, streak, date and random profile ID. Anyone with the link can read or copy it. Open a link in Block or tap + and paste it, then confirm to add or update the friend. Snapshots are self-reported. Send a fresh link to update a streak.
 
-Use the Friends menu to manage access or delete your iCloud profile. Use a person’s menu to stop following. Deleting local data stops updates. Your iCloud profile is managed separately. To test, use two distinct Apple accounts in the same CloudKit environment, such as two TestFlight installations.
+**Live sharing** is optional and requires iCloud. Opening that section checks for existing invitations. Inviting someone saves your name, streak and update day in your iCloud account and enables updates. Apple may show participant identities. Invite each other to share both ways. The Friends menu inside Live sharing lets you manage access and delete the shared profile. Deleting local data stops updates and leaves the iCloud copy intact. Test live sharing with two distinct Apple accounts in the same environment.
+
+Run `sh Tests/friends.sh` for link validation, confirmation and category grouping checks.
 
 For device builds, enable iCloud with CloudKit and associate a private container matching the entitlement. Save one profile in development to create the FocusProfile record type, then verify a private share with two devices. Deploy the schema to production before TestFlight. Simulation uses no iCloud. Run `sh Tests/day-report.sh` for the 10,000-session and daylight saving tests.
 
@@ -55,4 +59,4 @@ One 25 mm sticker sits inside the lid. Download the height picker and open it lo
 - Block reads the sticker identifier without writing to the tag. Pairing, Screen Time selections and session records stay on the device. Delete them in Settings between sessions.
 - Activity totals measure how long sessions ran. Block does not inspect which apps you used.
 - The system picker returns separate sets of opaque tokens. Block groups items added alongside a newly selected category. Older selections may need the category deselected and reselected. Long-press a nested item and choose Show separately to correct a grouping. Display groups never control enforcement.
-- No analytics or third-party dependencies. Only optional Friends uses iCloud.
+- No analytics or third-party dependencies. Only optional live sharing uses iCloud.

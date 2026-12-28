@@ -31,6 +31,7 @@ precondition(data.mode == "Home" && data.modeNames == ["Home"])
 precondition(!data.permits("home") && data.permits("Home", renaming: true))
 precondition(!data.permits("") && !data.permits(String(repeating: "x", count: 25)))
 data.beginMode("Work")
+data.modeEmoji = "☕️"
 data.selection = FamilyActivitySelection(includeEntireCategory: true, applicationTokens: [4], webDomainTokens: [7])
 data.groups = []
 data.beginMode("Play")
@@ -44,6 +45,7 @@ data.started = nil
 precondition(data.activate("Home") && data.selection.categoryTokens == [2] && data.groups?.first?.id == 2)
 data.selection.applicationTokens = [42]
 precondition(data.activate("Work") && data.selection.applicationTokens == [4] && data.selection.webDomainTokens == [7])
+precondition(data.symbol(for: "Work") == "☕️" && data.symbol(for: "Home") == "🏡")
 precondition(data.groups?.isEmpty == true && !data.permits("play", renaming: true))
 precondition(data.activate("Play") && data.groups?.first?.id == 6)
 precondition(data.activate("Home", discardingCurrent: true) && !data.activate("Play"))
