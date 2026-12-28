@@ -84,7 +84,7 @@ struct SettingsScreen: View {
                     Divider()
                     row("Lost your Block?", "lock.open") {
                         if model.active {
-                            if (model.data.accountability ?? []).isEmpty { model.confirmUnlock = true }
+                            if (model.data.recoveryContacts ?? []).isEmpty { model.confirmUnlock = true }
                             else { model.recovery = true }
                         } else if model.data.block == nil { model.printing = true }
                         else { model.confirmReplace = true }
@@ -131,7 +131,7 @@ struct Help: View {
                     Text("Privacy").font(Style.heading(30))
                     Text("Block keeps your app choices, sticker IDs and sessions on this phone. Friends uses Cloudflare to store a display name, small profile photo, streak, expiry and friend connections. Requests show your name. Accepted friends see your photo and streak.").foregroundStyle(.secondary)
                     Text("Mac sync shares the current mode name, session start and connection status through Cloudflare. App and site lists stay local. Disconnect under Connect Mac.").foregroundStyle(.secondary)
-                    Text("Accountability sends a photo to consenting Block friends only when you confirm. Photos are available for up to 24 hours. Recipients can keep copies.").foregroundStyle(.secondary)
+                    Text("Recovery contacts stay on this phone. Messages handles the photo and recipients when you tap Send. Block never uploads them to Friends.").foregroundStyle(.secondary)
                     Text("Delete your Friends profile in Edit profile. To erase everything, end the current session and choose Delete Block data in Settings.").foregroundStyle(.secondary)
                     if !previousOwner.isEmpty {
                         Button("Delete old iCloud profile", role: .destructive) { confirmLegacy = true }

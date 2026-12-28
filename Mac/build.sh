@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 dest=${1:-"$PWD/build/Block for Mac.app"}
 out="$dest/Contents"
-mkdir -p "$out/MacOS" "$out/Resources"
+mkdir -p "$out/MacOS" "$out/Resources" "$out/Library/LaunchDaemons"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/Icon.iconset"
@@ -17,6 +17,11 @@ done
 iconutil -c icns "$tmp/Icon.iconset" -o "$out/Resources/Icon.icns"
 cp Mac/Info.plist "$out/Info.plist"
 plutil -replace FriendsService -string "$(plutil -extract FriendsService raw Config/Info.plist)" "$out/Info.plist"
-xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 Mac/Rules.swift Mac/BlockMac.swift Block/CompanionTransport.swift -o "$out/MacOS/BlockMac"
+label=app.blockfocus.companion.SiteFilter
+cp "Mac/$label.plist" "$out/Library/LaunchDaemons/"
+args=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 -O Mac/Rules.swift Mac/FilterAPI.swift)
+xcrun swiftc "${args[@]}" Mac/LocalDNS.swift Mac/SiteFilter.swift -o "$out/MacOS/BlockSiteFilter"
+codesign --force --identifier "$label" --sign "${BLOCK_SIGN_ID:--}" --options runtime "$out/MacOS/BlockSiteFilter"
+xcrun swiftc "${args[@]}" Mac/FilterClient.swift Mac/BlockMac.swift Block/CompanionTransport.swift -o "$out/MacOS/BlockMac"
 codesign --force --sign "${BLOCK_SIGN_ID:--}" --options runtime "$dest"
-codesign --verify --strict "$dest"
+codesign --verify --strict --deep "$dest"

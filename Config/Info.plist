@@ -10,6 +10,7 @@
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>NSContactsUsageDescription</key><string>Choose the phone numbers to include in a recovery message. Block only saves the people you select on this iPhone.</string>
 <key>NSCameraUsageDescription</key><string>Scan your printed Block or take a fresh recovery photo when you choose.</string>
 <key>NFCReaderUsageDescription</key><string>Scan your NFC sticker to pair it, pause selected apps, or let them open again.</string>
 <key>UIUserInterfaceStyle</key><string>Dark</string>

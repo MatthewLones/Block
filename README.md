@@ -10,21 +10,24 @@ Block uses SwiftUI, Core NFC and Apple's Screen Time APIs. Your iPhone powers a 
 
 On iPhone choose **Settings → Connect Mac → Get pairing code** between sessions. Enter the 12 characters in Block for Mac within five minutes. A second Mac replaces the first. The Mac receives the current mode and start time. Its apps and sites are a separate list shared across modes. No Friends profile is required.
 
-1. On the Mac, choose **Mac apps** and select Zen or another app. **Pause all detected browsers** covers recognized browsers and registered HTTPS handlers. Keep Block running in the menu bar.
-2. Scan your sticker or paper on the iPhone. While both devices are online, allow about 12 seconds for the Mac to catch up. Bring a selected app forward and check that it hides. The iPhone shield shows the Block logo and *Blocked by Block*.
-3. Scan again. Reopen the Mac app you paused. If necessary, bring Block to the foreground on iPhone and choose **Sync now** on Mac. While disconnected, a running Mac keeps its last session. Quitting or disconnecting the companion stops enforcement on that Mac only.
+1. Under **Mac apps**, pick any desktop apps to pause. Leave Zen and other browsers unchecked and **Pause entire browsers** off to keep browsing. The companion reacts when a selected app comes forward.
+2. Under **Websites**, add Instagram, X or YouTube with the shortcuts or enter a domain. Select **Enable filter** and approve the signed helper in **System Settings → General → Login Items & Extensions**. This needs a Mac administrator. Keep Block running in the menu bar.
+3. Scan a sticker or paper on iPhone. Give the Mac about 20 seconds online. Test a new request to a selected site and an unrelated site in Zen, Safari and Chrome. A blocked site should fail to load while the browser stays open. The iPhone displays the Block shield.
+4. Scan again. If necessary reopen Block on iPhone and choose **Sync now** on Mac. While disconnected a running companion keeps its last state. Quitting or unlinking the Mac ends its local restrictions. Disable the helper in Websites between sessions before removing the app.
 
-This is voluntary foreground blocking. Background audio, downloads and network access can continue. To pause only selected sites, leave the browser itself unselected and enable **Websites → Check website addresses** with macOS Accessibility permission. Block checks the front window’s URL locally. A matching domain or subdomain hides the whole browser. Some browsers, including some Zen configurations, may expose no URL. Test first or choose **Pause browser if address is unavailable**.
+The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. No Accessibility permission or browser history access is needed. The companion polls about every 18 seconds while paired, retries more slowly offline and refreshes on wake.
 
-To build locally on macOS 14 or later with Xcode, first configure the same HTTPS service in both apps using [server setup](Backend/README.md). Run `zsh Mac/build.sh` and open `build/Block for Mac.app`. Set `BLOCK_SIGN_ID` for a stable local signing identity. This local build is not a notarized release.
+Build on macOS 14 or later with Xcode after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. Both executables must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
 
 ## Paper instead of a sticker
 
 Choose **Print a paper Block** during pairing or in Settings when unlocked. Open the system print sheet once per new code. After a successful handoff, Block saves only a verifier on this phone. Scan that same paper to start and end sessions. If both keys are paired, tap the QR button for paper. A cancelled job keeps the previous key. A successful job can still fail at the printer. Print a replacement to invalidate the previous code and every copy. Screenshots, saved print jobs and photocopies can work until replaced. Keep the page private.
 
-## Optional recovery photos
+## Optional Messages recovery
 
-Each friend must first open your profile in Activity and enable **Receive recovery photos**. Between sessions, choose one to ten consenting friends in **Settings → Accountability**. During a session, open **Settings → Lost your Block?**, take a fresh front-camera photo, check the recipients and confirm **Send photo and unblock**. The service delivers the latest notice inside Block for up to 24 hours. There is no automatic SMS, email or push alert. Recipients can keep copies. If sharing feels unsafe or the service is unavailable, choose a private unlock. No photo is queued for later delivery.
+Between sessions choose **Settings → Accountability → Add contact** and select one phone number at a time. Save up to ten contacts who agree to receive a photo. No Friends account is needed. Multiple recipients share a group draft and may see each other’s numbers and replies. Older Friends selections are ignored. Select actual contacts after upgrading.
+
+Open **Settings → Lost your Block?** while focused. Take a fresh selfie, tap **Review in Messages**, check the recipients and tap **Send**. The system decides the available messaging service. Messages allows edits, including removing recipients or attachments. Block ends the session on a sent result, which does not guarantee delivery. Cancellation or failure leaves the session active. If sending is unsafe or unavailable, choose a private unlock. Contact names and numbers stay in protected local storage. The recovery photo goes only to the Messages composer. Recipients and Messages can keep copies.
 
 For iPhone distribution, configure both application IDs and request [Family Controls distribution](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement) for the app and its Shield Configuration extension individually. Run `sh Tests/companion.sh` on Mac for QR and website checks.
 
@@ -81,4 +84,4 @@ One 25 mm sticker sits inside the lid. Download the height picker and open it lo
 - Block reads the sticker identifier without writing to the tag. Pairing, Screen Time selections and session records stay on the device. Delete them in Settings between sessions.
 - Activity totals measure how long sessions ran. Block does not inspect which apps you used.
 - The system picker returns separate sets of opaque tokens. Block groups items added alongside a newly selected category. Older selections may need the category deselected and reselected. Long-press a nested item and choose Show separately to correct a grouping. Display groups never control enforcement.
-- No analytics or third-party dependencies. Optional Friends, recovery photos and Mac sync use Cloudflare.
+- No analytics or third-party dependencies. Optional Friends and Mac sync use Cloudflare. Recovery uses Messages.

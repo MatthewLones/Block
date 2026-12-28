@@ -34,37 +34,3 @@ export async function companion(route, key, sql, data, now) {
   const row=await sql('SELECT started,mode,version,updated FROM companions WHERE mac=?',key).first()
   return row ? answer(row) : error('Pair your iPhone to continue.',401)
 }
-
-export async function recovery(route, me, sql, data, now) {
-  if (route === '/v1/notice') {
-    const {codes,photo} = data
-    if (!Array.isArray(codes) || !codes.length || codes.length>10 || new Set(codes).size !== codes.length ||
-        !codes.every(c=>typeof c==='string' && /^[A-F0-9]{10}$/.test(c)) ||
-        typeof photo!=='string' || photo.length<64 || photo.length>44000 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(photo))
-        return error('Check the photo and recipients.')
-    // One atomic write. Never send a partial set if someone withdrew consent.
-    const result = await sql(`UPDATE recovery SET photo=?1,sent=?2
-        WHERE sender=?3 AND recipient IN (SELECT value FROM json_each(?4))
-        AND (SELECT count(*) FROM recovery WHERE sender=?3 AND recipient IN
-        (SELECT value FROM json_each(?4)))=?5`,photo,now,me,JSON.stringify(codes),codes.length).run()
-    return result.meta.changes === codes.length ? answer({ok:true}) : error('Someone is unavailable. No photo sent.',409)
-  }
-  const {code} = data
-  if (typeof code!=='string' || !/^[A-F0-9]{10}$/.test(code) || code===me) return error('Unknown friend.')
-  if (route === '/v1/consent') {
-    if (data.allow === true) {
-      const result = await sql(`INSERT OR IGNORE INTO recovery(sender,recipient)
-          SELECT ?1,?2 FROM friendships WHERE accepted=1 AND ((sender=?1 AND recipient=?2)
-          OR (sender=?2 AND recipient=?1))`,code,me).run()
-      if (!result.meta.changes && !await sql('SELECT 1 FROM recovery WHERE sender=? AND recipient=?',code,me).first())
-        return error('Add this friend first.',409)
-    } else await sql('DELETE FROM recovery WHERE sender=? AND recipient=?',code,me).run()
-    return answer({ok:true})
-  }
-  if (route==='/v1/dismiss') {
-    await sql('UPDATE recovery SET photo=NULL,sent=NULL WHERE sender=? AND recipient=?',code,me).run()
-    return answer({ok:true})
-  }
-  const row=await sql('SELECT photo,sent FROM recovery WHERE sender=? AND recipient=? AND sent>?',code,me,now-86400).first()
-  return row ? answer(row) : error('This photo is no longer available.',404)
-}

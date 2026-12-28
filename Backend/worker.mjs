@@ -1,6 +1,5 @@
-import {companion, recovery} from './companion.mjs'
+import {companion} from './companion.mjs'
 const devices = ['offer','claim','publish','state','unpair']
-const photos = ['consent','notice','read-notice','dismiss']
 // No public directory or lookups. Requesting a friendship reveals only the
 // sender's name to the recipient. Both streaks and photos require acceptance.
 const reply = (body, status = 200) => Response.json(body, {
@@ -11,7 +10,7 @@ const hex = bytes => Array.from(bytes, x => x.toString(16).padStart(2, '0')).joi
 
 async function handle(request, env) {
   const route = new URL(request.url).pathname
-  if (request.method !== 'POST' || ![...devices,...photos,'join','sync','list','request','accept','remove','delete'].some(x => route === '/v1/' + x))
+  if (request.method !== 'POST' || ![...devices,'join','sync','list','request','accept','remove','delete'].some(x => route === '/v1/' + x))
     return fail('Unknown endpoint', 404)
   const header = request.headers.get('authorization') || ''
   if (!/^Bearer [a-f0-9]{64}$/.test(header)) return fail('Invalid account', 401)
@@ -29,7 +28,6 @@ async function handle(request, env) {
   if (devices.includes(route.slice(4))) return companion(route,credential,sql,data,now)
   let me = await sql('SELECT code FROM profiles WHERE credential=?', credential).first('code')
   if (!me && route !== '/v1/join') return fail('Profile unavailable', 401)
-  if (photos.includes(route.slice(4))) return recovery(route,me,sql,data,now)
   if (route === '/v1/join' || route === '/v1/sync') {
     const {name, photo = null, days, expires} = data
     if (typeof name !== 'string' || !name.trim() || name.length > 100 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(name))
@@ -54,9 +52,6 @@ async function handle(request, env) {
   }
   if (route === '/v1/list') {
     const {results} = await sql(`SELECT p.code,
-      EXISTS(SELECT 1 FROM recovery WHERE sender=?1 AND recipient=p.code) AS canSend,
-      EXISTS(SELECT 1 FROM recovery WHERE sender=p.code AND recipient=?1) AS allows,
-      (SELECT sent FROM recovery WHERE sender=p.code AND recipient=?1 AND sent>?2-86400) AS notice,
       CASE WHEN f.accepted OR f.recipient=?1 THEN p.name ELSE '' END AS name,
       CASE WHEN f.accepted THEN p.photo END AS photo,
       CASE WHEN f.accepted AND p.expires>?2 THEN p.days ELSE 0 END AS days,

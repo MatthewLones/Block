@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+import ServiceManagement
 import SwiftUI
 
 private let mint = Color(red: 0.66, green: 0.92, blue: 0.82)
@@ -11,45 +11,6 @@ private struct MacApp: Identifiable {
     let url: URL
 }
 
-private enum FrontPage {
-    // Request only URL/document attributes. Never inspect input fields or page text.
-    static func address(_ pid: pid_t) -> String? {
-        guard AXIsProcessTrusted() else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.12)
-        func attribute(_ obj: AXUIElement, _ key: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(obj, key as CFString, &value) == .success else { return nil }
-            return value
-        }
-        guard let raw = attribute(app, "AXFocusedWindow"),
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
-        let window = raw as! AXUIElement
-        func string(_ value: CFTypeRef?) -> String? {
-            if let url = value as? URL { return url.absoluteString }
-            return value as? String
-        }
-        if let doc = string(attribute(window, "AXDocument")), Rules.host(doc) != nil { return doc }
-        let until = Date().addingTimeInterval(0.22)
-        var queue = [window]
-        var i = 0
-        while i < min(queue.count, 120) && Date() < until {
-            let node = queue[i]
-            i += 1
-            let role = attribute(node, "AXRole") as? String
-            if role == "AXWebArea" {
-                if let url = string(attribute(node, "AXURL")) ?? string(attribute(node, "AXDocument")) { return url }
-                continue
-            }
-            if let role, ["AXToolbar","AXTextField","AXButton","AXMenuBar","AXTabGroup","AXList","AXTable"].contains(role) { continue }
-            if let children = attribute(node, "AXChildren") as? [AXUIElement] {
-                queue.append(contentsOf: children.prefix(32))
-            }
-        }
-        return nil
-    }
-}
-
 @MainActor private final class Companion: ObservableObject {
     @Published var session: CompanionState?
     @Published var paired = false
@@ -59,15 +20,16 @@ private enum FrontPage {
     @Published var rules: Rules = .init() {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: "rules")
-            if rules.domains.isEmpty { lastPageUnknown = false }
+            if active { enforce() }
         }
     }
     @Published var apps: [MacApp] = []
-    @Published var lastPageUnknown = false
-    @Published var trusted = AXIsProcessTrusted()
-    @Published var readSites = UserDefaults.standard.bool(forKey: "readSites") {
-        didSet { UserDefaults.standard.set(readSites, forKey: "readSites") }
-    }
+    let filter = FilterClient()
+    private var activation:NSObjectProtocol?
+    private var wake:NSObjectProtocol?
+    private var sync:Task<Void,Never>?
+    private var suspended = false
+    private var sessionObservers:[NSObjectProtocol] = []
     private var browsers: Set<String> = [
         "app.zen-browser.zen","org.mozilla.firefox","com.google.Chrome","com.apple.Safari",
         "com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser","com.vivaldi.Vivaldi","com.operasoftware.Opera"
@@ -75,9 +37,6 @@ private enum FrontPage {
     private var token: String?
     private let location = URL.applicationSupportDirectory.appending(path: "BlockCompanion/device")
     private var checking = false
-    private var lastPoll = Date.distantPast
-    private var lastBlocked = Date.distantPast
-    private var timer: Timer?
     var active: Bool { session?.started != nil }
 
     init() {
@@ -89,11 +48,42 @@ private enum FrontPage {
             if let cache = UserDefaults.standard.data(forKey: "lastSession") { session = try? JSONDecoder().decode(CompanionState.self, from: cache) }
         }
         indexApps()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.65, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        let center = NSWorkspace.shared.notificationCenter
+        wake = center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.paired else { return }
+                self.filter.update([])
+                self.enforce()
+                await self.poll()
+            }
         }
-        if let timer { RunLoop.main.add(timer, forMode: .common) }
-        tick()
+        for event in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            sessionObservers.append(center.addObserver(forName:event,object:nil,queue:.main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.suspended = event == NSWorkspace.sessionDidResignActiveNotification
+                    self.enforce()
+                    if !self.suspended { await self.poll() }
+                }
+            })
+        }
+        if paired { startSync(immediate:true); enforce() }
+    }
+
+    private func startSync(immediate:Bool) {
+        sync?.cancel()
+        sync = Task(priority:.utility) { [weak self] in
+            if immediate { await self?.poll() }
+            var interval = 18
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.seconds(interval),tolerance:.seconds(1)) }
+                catch { return }
+                guard let self, self.paired else { return }
+                if self.suspended { continue }
+                await self.poll()
+                interval = self.status == "Connected" ? 18 : min(interval*2,90)
+            }
+        }
     }
 
     func indexApps() {
@@ -131,6 +121,7 @@ private enum FrontPage {
             token = key
             paired = true
             accept(reply)
+            startSync(immediate:false)
         } catch { status = error.localizedDescription }
     }
     func disconnect() async {
@@ -139,24 +130,33 @@ private enum FrontPage {
         _ = try? await CompanionTransport.call("unpair", token:key)
     }
     private func clear() {
+        sync?.cancel()
+        sync = nil
         token = nil
         paired = false
         blocked = nil
         session = nil
+        enforce()
         status = "Ready to pair"
         UserDefaults.standard.removeObject(forKey:"lastSession")
         try? FileManager.default.removeItem(at:location)
     }
     private func accept(_ data: CompanionState) {
-        session = data
-        if !active { blocked = nil; lastPageUnknown = false }
-        status = "Connected"
-        UserDefaults.standard.set(try? JSONEncoder().encode(data), forKey:"lastSession")
+        if status != "Connected" { status = "Connected" }
+        if session?.version != data.version || session?.started != data.started || session?.mode != data.mode || session == nil {
+            let wasActive = active
+            session = data
+            if !active { blocked = nil }
+            UserDefaults.standard.set(try? JSONEncoder().encode(data),forKey:"lastSession")
+            if active != wasActive { enforce() }
+        }
+        if active && !suspended && !rules.domains.isEmpty && !filter.filtering {
+            filter.update(rules.effectiveDomains)
+        }
     }
     func poll() async {
         guard let key = token, !checking else { return }
         checking = true
-        lastPoll = Date()
         defer { checking = false }
         do {
             let data = try await CompanionTransport.call("state", token:key)
@@ -165,24 +165,24 @@ private enum FrontPage {
         } catch let error as CompanionTransport.Issue where error.status == 401 {
             if key == token { clear() }
         } catch {
-            if key == token { status = "Offline · retrying" }
+            if key == token && status != "Offline · retrying" { status = "Offline · retrying" }
         }
     }
-    private func tick() {
-        guard paired else { return }
-        if Date().timeIntervalSince(lastPoll) >= 12 { Task { await poll() } }
-        guard active, let current = NSWorkspace.shared.frontmostApplication,
-              let id = current.bundleIdentifier, id != Bundle.main.bundleIdentifier else { return }
-        let browser = browsers.contains(id)
-        var pause = rules.apps.contains(id) || (rules.browsers && browser)
-        if browser && !pause && !rules.domains.isEmpty && readSites {
-            trusted = AXIsProcessTrusted()
-            let address = FrontPage.address(current.processIdentifier)
-            lastPageUnknown = address.flatMap(Rules.host) == nil
-            pause = rules.matches(address)
+    private func enforce() {
+        let center = NSWorkspace.shared.notificationCenter
+        if let activation { center.removeObserver(activation); self.activation = nil }
+        filter.update(active && !suspended ? rules.effectiveDomains : [])
+        guard active && !suspended && (!rules.apps.isEmpty || rules.browsers) else { return }
+        activation = center.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor in self?.checkFrontApp() }
         }
-        guard pause, Date().timeIntervalSince(lastBlocked) > 1.2 else { return }
-        lastBlocked = Date()
+        checkFrontApp()
+    }
+
+    private func checkFrontApp() {
+        guard active && !suspended, let current = NSWorkspace.shared.frontmostApplication,
+              let id = current.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+              rules.apps.contains(id) || (rules.browsers && browsers.contains(id)) else { return }
         blocked = current.localizedName ?? "App"
         // Preserve unsaved documents. No force quits, settings changes or browser history.
         _ = current.hide()
@@ -223,9 +223,7 @@ private struct MainScreen: View {
     @ObservedObject var state: Companion
     @State private var code = ""
     @State private var search = ""
-    @State private var site = ""
     @State private var sites = false
-    @State private var invalid = false
     @State private var disconnecting = false
     private var heading: Font { .system(size:34,weight:.medium,design:.serif) }
     var body: some View {
@@ -255,7 +253,8 @@ private struct MainScreen: View {
                 if let name = state.blocked { Text("\(name) is paused. Scan your Block to end the session.").font(.callout) }
                 Picker("Rules",selection:$sites) { Text("Mac apps").tag(false); Text("Websites").tag(true) }
                     .labelsHidden().pickerStyle(.segmented)
-                if sites { websites } else { apps }
+                if sites { WebsiteRules(rules:$state.rules,filter:state.filter,active:state.active) }
+                else { apps }
             } else {
                 Spacer()
                 VStack(spacing:20) {
@@ -281,7 +280,8 @@ private struct MainScreen: View {
     }
     private var apps: some View {
         VStack(alignment:.leading,spacing:12) {
-            Toggle("Pause all detected browsers",isOn:$state.rules.browsers).toggleStyle(.switch).tint(mint)
+            Toggle("Pause entire browsers",isOn:$state.rules.browsers).toggleStyle(.switch).tint(mint)
+            Text("For individual sites, leave browsers off and use Websites.").font(.caption).foregroundStyle(.secondary)
             TextField("Search apps",text:$search).textFieldStyle(.roundedBorder)
             ScrollView {
                 LazyVStack(spacing:4) {
@@ -300,39 +300,67 @@ private struct MainScreen: View {
             }
         }.disabled(state.active)
     }
-    private var websites: some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text("Uses Accessibility to check the front browser’s address locally. Some browsers hide the address. No browsing data is uploaded.")
-                .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Toggle("Check website addresses",isOn:$state.readSites).toggleStyle(.switch).tint(mint)
-                .onChange(of:state.readSites) { _, enabled in if enabled { state.trusted = AXIsProcessTrusted() } }
-            if state.readSites && !state.trusted {
-                Button("Allow Accessibility in System Settings") {
-                    if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+}
+
+private struct WebsiteRules: View {
+    @Binding var rules: Rules
+    @ObservedObject var filter: FilterClient
+    let active:Bool
+    @State private var site = ""
+    @State private var invalid = false
+    private var syncHost: String? {
+        (Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String).flatMap(Rules.host)
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Label(filter.filtering ? "Filtering websites" : filter.status == .enabled ? "Website filter ready" : "Website filter off",systemImage:"globe")
+                        .font(.headline).foregroundStyle(mint)
+                    Spacer()
+                    if filter.status == .enabled {
+                        Button("Disable") { Task { await filter.disable() } }.disabled(active)
+                    } else {
+                        Button(filter.status == .requiresApproval ? "Open Settings" : "Enable filter") { filter.enable() }
+                    }
                 }
-            }
-            if state.lastPageUnknown { Text("Browser address unavailable").foregroundStyle(.orange) }
-            Toggle("Pause browser if address is unavailable",isOn:$state.rules.strict)
-            HStack {
-                TextField("example.com",text:$site).textFieldStyle(.roundedBorder).onSubmit { add() }
-                Button("Add") { add() }
-            }
-            if invalid { Text("Enter a domain like example.com.").foregroundStyle(.orange) }
-            ScrollView {
-                ForEach(state.rules.domains.sorted(),id:\.self) { host in
+                Text("During focus, a Mac helper blocks new lookups for these sites and subdomains. Other sites and tabs stay open. Uses system DNS.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                if filter.status == .requiresApproval {
+                    Text("Allow Block in System Settings → General → Login Items & Extensions.").foregroundStyle(mint)
+                }
+                if let error = filter.error { Text(error).foregroundStyle(.orange) }
+                if rules.browsers { Text("Pause entire browsers is also on in Mac apps.").foregroundStyle(.orange) }
+                VStack(alignment:.leading,spacing:12) {
                     HStack {
-                        Text(host)
-                        Spacer()
-                        Button("Remove") { state.rules.domains.remove(host) }
-                    }.padding(.vertical,4)
-                }
+                        TextField("example.com",text:$site).textFieldStyle(.roundedBorder).onSubmit { add() }
+                        Button("Add") { add() }
+                    }
+                    if invalid { Text("Choose a valid website outside the sync service.").foregroundStyle(.orange) }
+                    if !Set(Rules.suggestions).isSubset(of:rules.domains) {
+                        HStack {
+                            ForEach(Rules.suggestions.filter { !rules.domains.contains($0) },id:\.self) { domain in
+                                Button { rules.domains.insert(domain) } label: { Label(domain,systemImage:"plus") }
+                            }
+                        }
+                    }
+                    ForEach(rules.domains.sorted(),id:\.self) { host in
+                        HStack {
+                            Text(host).lineLimit(1)
+                            Spacer()
+                            Button("Remove") { rules.domains.remove(host) }
+                        }.padding(.vertical,3)
+                    }
+                }.disabled(active)
+                Text("Cached pages may still load. Browsers with their own DNS or a proxy can bypass this filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-        }.disabled(state.active)
+        }.onAppear { filter.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh() }
     }
     private func add() {
-        guard let host = Rules.host(site) else { invalid = true; return }
+        guard rules.domains.count < 100, let host = Rules.host(site),
+              syncHost.map({ $0 != host && !$0.hasSuffix("." + host) }) ?? true else { invalid = true; return }
         invalid = false
-        state.rules.domains.insert(host)
+        rules.domains.insert(host)
         site = ""
     }
 }

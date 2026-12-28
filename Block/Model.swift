@@ -10,6 +10,23 @@ struct Session: Identifiable, Codable {
     var emergency: Bool
 }
 
+struct RecoveryContact: Identifiable, Codable, Equatable {
+    let name: String
+    let phone: String
+    var id: String { phone.filter { $0.isNumber } }
+
+    init?(name: String, number: String) {
+        let raw = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.allSatisfy({ "0123456789+().- ".contains($0) || $0.isWhitespace }),
+              !raw.dropFirst().contains("+") else { return nil }
+        let digits = raw.filter { $0.isNumber }
+        guard (5...15).contains(digits.count) else { return nil }
+        self.phone = (raw.hasPrefix("+") ? "+" : "") + digits
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.name = trimmed.isEmpty ? "Contact" : String(trimmed.prefix(64))
+    }
+}
+
 struct FocusMode: Codable {
     let name: String
     var emoji: String?
@@ -79,7 +96,8 @@ struct BlockData: Codable {
     var block: Data?
     var paper: Data?
     var hasKey: Bool { block != nil || paper != nil }
-    var accountability: [String]?
+    // Legacy friend codes are deliberately ignored. Only explicitly picked phone numbers can be messaged.
+    var recoveryContacts: [RecoveryContact]?
     // Optional keys keep the original on-device pairing and history readable.
     var spare: Data?
     var groups: [CategoryGroup]?
@@ -329,11 +347,11 @@ enum Scan: String, Identifiable {
         return save(next)
     }
 
-    func setAccountability(_ codes: [String]) {
-        guard canEditModes else { return }
+    func setAccountability(_ contacts: [RecoveryContact]) -> Bool {
+        guard canEditModes, contacts.count <= 10, Set(contacts.map(\.id)).count == contacts.count else { return false }
         var next = data
-        next.accountability = codes
-        save(next)
+        next.recoveryContacts = contacts
+        return save(next)
     }
 
     func usePaper(_ value: String) -> Bool {

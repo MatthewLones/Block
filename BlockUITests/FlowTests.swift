@@ -237,6 +237,7 @@ import XCTest
         present("Get pairing code")
         tap("Close")
         tap("Accountability")
+        present("Add contact")
         present("Keep recovery private")
         tap("Close")
     }
