@@ -22,3 +22,7 @@ Release/
 block-v1.json
 simulation.json
 uitest.json
+Backend/wrangler.json
+.wrangler/
+mac-session.json
+friend-account.json

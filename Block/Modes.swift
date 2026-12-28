@@ -112,7 +112,9 @@ struct ModeSwitcher: View {
                                 }.padding(.horizontal, 18).frame(height: 66)
                                     .background(current ? Style.mint.opacity(0.1) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 21))
                                     .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(current ? Style.mint.opacity(0.55) : .clear))
+                                .contentShape(Rectangle())
                             }.buttonStyle(BlockPress()).accessibilityLabel(mode)
+                                .accessibilityIdentifier("mode.choice." + mode)
                                 .accessibilityAddTraits(current ? .isSelected : [])
                         }
                         if deleting {

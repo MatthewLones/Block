@@ -5,6 +5,7 @@ struct Friend: Codable, Identifiable, Equatable {
     let code, name, status: String
     let days: Int
     let photo: Data?
+    let canSend, allows, notice: Int?
     var id: String { code }
     var image: UIImage? {
         guard let photo, photo.count <= 33000, let image = UIImage(data: photo),
@@ -39,6 +40,7 @@ struct Streak: Codable, Equatable {
         var people: [Friend]?
         var error: String?
         var ok: Bool?
+        var photo: Data?
     }
     private struct Problem: LocalizedError {
         let errorDescription: String?
@@ -164,6 +166,39 @@ struct Streak: Codable, Equatable {
             try await fetch()
             return true
         } catch { report(error); return false }
+    }
+
+    func allowRecovery(from friend: Friend) async {
+        guard !busy else { return }
+        struct Permission: Encodable { let code: String; let allow: Bool }
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            _ = try await send("consent",body:JSONEncoder().encode(Permission(code:friend.code,allow:friend.allows != 1)))
+            try await fetch()
+        } catch { report(error) }
+    }
+
+    func sendRecovery(_ image: Data, to codes: [String]) async -> Bool {
+        struct Notice: Encodable { let photo: Data; let codes: [String] }
+        guard !codes.isEmpty, codes.count <= 10, !busy else { return false }
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            let reply = try await send("notice", body: JSONEncoder().encode(Notice(photo:image, codes:codes)))
+            return reply.ok == true
+        } catch { report(error); return false }
+    }
+
+    func readNotice(_ code: String) async -> UIImage? {
+        do {
+            let reply = try await send("read-notice", body:JSONEncoder().encode(["code":code]))
+            guard let data = reply.photo, data.count <= 33000, let image = UIImage(data:data),
+                  image.size.width <= 512, image.size.height <= 512 else { return nil }
+            return image
+        } catch { report(error); return nil }
     }
 
     func erase() async -> Bool {

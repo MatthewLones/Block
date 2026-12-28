@@ -169,7 +169,9 @@ struct ProfileView: View {
                 switch person.status {
                 case "received": Text("Friend request").font(.caption).foregroundStyle(.secondary)
                 case "sent": Text("Request sent").font(.caption).foregroundStyle(.secondary)
-                default: Text("\(person.days) day streak").font(.subheadline).foregroundStyle(Style.mint)
+                default:
+                    Text(person.notice == nil ? "\(person.days) day streak" : "Recovery photo")
+                        .font(.subheadline).foregroundStyle(Style.mint)
                 }
             }
             Spacer()
@@ -197,12 +199,34 @@ private struct FriendView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var store = Friends.shared
     @State private var confirming = false
+    @State private var notice: UIImage?
     var body: some View {
         VStack(spacing: 24) {
             PanelHeader(title: "Friend") { dismiss() }
             if let person = store.people.first(where: { $0.code == id && $0.status == "friend" }) {
-                Identity(name: person.name, photo: person.image, days: person.days)
-                Spacer()
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Identity(name: person.name, photo: person.image, days: person.days)
+                        if let timestamp = person.notice {
+                            VStack(spacing: 12) {
+                                Text("Emergency unlock").font(.headline)
+                                Text(Date(timeIntervalSince1970:Double(timestamp)),style:.relative).font(.caption)
+                                if let notice {
+                                    Image(uiImage:notice).resizable().scaledToFit().frame(maxHeight:220)
+                                        .clipShape(RoundedRectangle(cornerRadius:20))
+                                } else {
+                                    Button("View photo") { Task { notice = await store.readNotice(id) } }
+                                }
+                                Button("Delete photo",role:.destructive) {
+                                    Task { if await store.change("dismiss",code:id) { notice = nil } }
+                                }
+                            }.plate().onChange(of: timestamp) { _,_ in notice = nil }
+                        }
+                        Toggle("Receive recovery photos",isOn: Binding(get: { person.allows == 1 },set: { _ in
+                            Task { await store.allowRecovery(from:person) }
+                        })).disabled(store.busy).tint(Style.mint).plate()
+                    }
+                }
                 if let error = store.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
                 if confirming {
                     Action("Remove friend", "person.fill.xmark", light: false) {
@@ -213,7 +237,7 @@ private struct FriendView: View {
                     Button("Remove friend") { confirming = true }.foregroundStyle(.secondary)
                 }
             } else { Text("Friend unavailable").foregroundStyle(.secondary); Spacer() }
-        }.padding(.horizontal, 20).padding(.bottom, 24).presentationDetents([.height(490), .large])
+        }.padding(.horizontal, 20).padding(.bottom, 24).presentationDetents([.large])
     }
 }
 

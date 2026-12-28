@@ -77,6 +77,9 @@ struct BlockData: Codable {
 
     var welcomed = false
     var block: Data?
+    var paper: Data?
+    var hasKey: Bool { block != nil || paper != nil }
+    var accountability: [String]?
     // Optional keys keep the original on-device pairing and history readable.
     var spare: Data?
     var groups: [CategoryGroup]?
@@ -139,6 +142,11 @@ enum Scan: String, Identifiable {
     var creatingMode = false
     var choosingMode = false
     var profile = false
+    var printing = false
+    var scanningPaper = false
+    var macPanel = false
+    var accountabilityPanel = false
+    var recovery = false
     var showHelp = false
     var confirmUnlock = false
     var confirmReplace = false
@@ -167,7 +175,7 @@ enum Scan: String, Identifiable {
         if !data.welcomed { return .welcome }
         if !allowed { return .permission }
         if data.count == 0 { return .apps }
-        if data.block == nil { return .pair }
+        if !data.hasKey { return .pair }
         return .ready
     }
 
@@ -217,7 +225,7 @@ enum Scan: String, Identifiable {
         if #available(iOS 26.4, *), status == .approvedWithDataAccess { access = true }
         allowed = access
         if access {
-            if active && data.block != nil && data.count > 0 { shield() }
+            if active && data.hasKey && data.count > 0 { shield() }
             else { clear() }
         } else if status == .denied {
             revoke()
@@ -312,6 +320,37 @@ enum Scan: String, Identifiable {
             return
         }
         if save(next) { feedback += 1 }
+    }
+
+    func setPaper(_ digest: Data?) -> Bool {
+        guard canEditModes, digest != nil || data.block != nil else { return false }
+        var next = data
+        next.paper = digest
+        return save(next)
+    }
+
+    func setAccountability(_ codes: [String]) {
+        guard canEditModes else { return }
+        var next = data
+        next.accountability = codes
+        save(next)
+    }
+
+    func usePaper(_ value: String) -> Bool {
+        guard scanningPaper, scan == nil, value.utf8.count < 200,
+              let hash = data.paper, PaperKey.verifier(value) == hash else { return false }
+        refresh()
+        guard allowed, data.count > 0 else { return false }
+        if active { end(emergency: false) }
+        else {
+            var next = data
+            next.started = Date()
+            guard save(next) else { return false }
+            shield()
+        }
+        scanPulse += 1
+        turn = UUID()
+        return true
     }
 
     func read(_ action: Scan) {

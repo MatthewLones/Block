@@ -111,12 +111,12 @@ import XCTest
         tap("tab.apps")
         XCTAssertTrue(app.staticTexts["Videos"].waitForExistence(timeout: 5))
         tap("mode.menu")
-        present("Home")
+        present("mode.choice.Home")
         let modes = XCTAttachment(screenshot: app.screenshot())
         modes.name = "Switch modes"
         modes.lifetime = .keepAlways
         add(modes)
-        tap("Home")
+        tap("mode.choice.Home")
         XCTAssertTrue(app.staticTexts["Community"].waitForExistence(timeout: 6))
         tap("tab.home")
         tap("Scan to block")
@@ -218,6 +218,29 @@ import XCTest
         present("Pair a spare")
     }
 
+    func testPaperAndMac() {
+        app.launchArguments = ["-uiTest","-fresh"]
+        app.launch()
+        tap("Get started")
+        tap("Allow Screen Time")
+        tap("Choose apps")
+        tap("Social")
+        tap("Save")
+        tap("Print a paper Block")
+        present("Print my Block")
+        tap("Close")
+        tap("Scan to pair")
+        tap("Sticker A")
+        tap("OK")
+        tap("tab.settings")
+        tap("Connect Mac")
+        present("Get pairing code")
+        tap("Close")
+        tap("Accountability")
+        present("Keep recovery private")
+        tap("Close")
+    }
+
     func testRecoveryAndReplacement() {
         setupBlock()
         tap("Scan to block")
@@ -225,6 +248,7 @@ import XCTest
         tap("tab.settings")
         tap("Lost your Block?")
         tap("Unblock now")
+        tap("tab.settings")
         tap("Replace sticker")
         tap("Scan new sticker")
         tap("Sticker B")

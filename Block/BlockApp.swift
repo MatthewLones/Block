@@ -11,9 +11,21 @@ struct BlockApp: App {
                 .onChange(of: phase) { _, phase in
                     if phase == .active { model.refresh() }
                 }
+                .onChange(of: SyncKey(active: phase == .active, count: model.data.history.count, started: model.data.started), initial: true) { old, new in
+                    // Don't cancel a transition when the scanner closes or the phone becomes inactive.
+                    guard new.active || new.started != old.started else { return }
+                    Task { await MacSync.shared.publish(model) }
+                }
                 .task(id: SyncKey(active: phase == .active, count: model.data.history.count, started: model.data.started)) {
                     guard phase == .active else { return }
                     await Friends.shared.update(model)
+                }
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(20)) } catch { break }
+                        await MacSync.shared.retry(model)
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                     if phase == .active { Task { await Friends.shared.update(model) } }
@@ -58,6 +70,11 @@ struct Root: View {
         .sensoryFeedback(.success, trigger: model.feedback) { _, _ in haptics }
         .sheet(isPresented: $model.creatingMode) { ModeEditor().sheetStyle() }
         .sheet(isPresented: $model.choosingMode) { ModeSwitcher().sheetStyle() }
+        .sheet(isPresented: $model.printing) { PaperPanel().sheetStyle() }
+        .fullScreenCover(isPresented: $model.scanningPaper) { ScanPaper() }
+        .sheet(isPresented: $model.macPanel) { MacPanel().sheetStyle() }
+        .sheet(isPresented: $model.accountabilityPanel) { AccountabilityPanel().sheetStyle() }
+        .sheet(isPresented: $model.recovery) { RecoveryPanel().sheetStyle() }
         .sheet(isPresented: $model.profile) { ProfileView().sheetStyle() }
         .sheet(isPresented: $model.picking) { PickerSheet().sheetStyle() }
         .sheet(isPresented: $model.showHelp) { Help().sheetStyle() }
@@ -67,7 +84,7 @@ struct Root: View {
         .alert("End without your Block?", isPresented: $model.confirmUnlock) {
             Button("Keep blocking", role: .cancel) {}
             Button("Unblock now", role: .destructive) { model.end(emergency: true) }
-        } message: { Text("This ends the session immediately. Your sticker will stay paired.") }
+        } message: { Text("This ends the session immediately. Your key will stay paired.") }
         .alert("Replace your Block?", isPresented: $model.confirmReplace) {
             Button("Cancel", role: .cancel) {}
             Button("Scan new sticker") { model.read(.replace) }
@@ -81,11 +98,11 @@ struct Root: View {
             Button("Delete data", role: .destructive) {
                 haptics = true
                 Task {
-                    if await Friends.shared.erase() { model.deleteData() }
+                    if await MacSync.shared.disconnect(), await Friends.shared.erase() { model.deleteData() }
                     else { model.message = "Connect to the internet to delete your Friends profile and local data." }
                 }
             }
-        } message: { Text("Erase your pairing, selections, history and Friends profile, including all friendships?") }
+        } message: { Text("Disconnect your Mac and erase your keys, selections, history and Friends profile, including all friendships?") }
         #if targetEnvironment(simulator) && DEBUG
         .alert("Simulate a scan", isPresented: Binding(get: { model.scan != nil }, set: { _ in })) {
             Button("Sticker A") { model.message = model.finish(.read(Data([1,2,3,4,5,6,7]))) ?? model.message }
@@ -111,10 +128,10 @@ struct Setup: View {
     }
     private var copy: String {
         switch step {
-        case .welcome: "Scan a sticker to pause distracting apps. Leave it somewhere you’ll have to walk back to."
+        case .welcome: "Scan a sticker or a printed code to pause distracting apps. Leave it somewhere you’ll have to walk back to."
         case .permission: "Allow Block to pause the apps you choose on this iPhone. Your choices stay private."
         case .apps: "Start with one app you often open out of habit. You can change your list between sessions."
-        default: "Separate one NFC sticker from the sheet. Tap below, then hold the top of your iPhone against it."
+        default: "Scan an NFC sticker or print a paper Block to use instead."
         }
     }
     private var symbol: String? {
@@ -167,12 +184,13 @@ struct Setup: View {
                         case .apps: Action("Choose apps", "square.grid.2x2") { model.picking = true }
                         default:
                             Action("Scan to pair", "wave.3.right") { model.read(.pair) }
+                            Action("Print a paper Block", "printer", light: false) { model.printing = true }.padding(.top,10)
                             Button("Change app selection") { model.picking = true }
                                 .buttonStyle(.plain).frame(minHeight: 48)
                         }
                     }.disabled(model.working || model.scan != nil)
                     if step == .welcome || step == .apps {
-                        Text(step == .welcome ? "You’ll need one NFC sticker." : "Nothing is blocked during setup.")
+                        Text(step == .welcome ? "Use a sticker or a printer." : "Nothing is blocked during setup.")
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 16)
                     }
                 }.padding(.horizontal, 24).padding(.bottom, 20)
@@ -206,8 +224,16 @@ struct Home: View {
                     }
                     Spacer(minLength: 24)
                     ModeButton(summary: true).padding(.bottom, 12)
-                    Action(model.active ? "Scan to unblock" : "Scan to block", "wave.3.right") {
-                        model.read(model.active ? .stop : .start)
+                    HStack(spacing: 10) {
+                        Action(model.active ? "Scan to unblock" : "Scan to block", model.data.block == nil ? "qrcode.viewfinder" : "wave.3.right") {
+                            if model.data.block == nil { model.scanningPaper = true }
+                            else { model.read(model.active ? .stop : .start) }
+                        }
+                        if model.data.block != nil && model.data.paper != nil {
+                            Button { model.scanningPaper = true } label: {
+                                Image(systemName:"qrcode.viewfinder").font(.title2).frame(width:56,height:56).charcoalButton()
+                            }.buttonStyle(BlockPress()).accessibilityLabel("Scan paper")
+                        }
                     }.disabled(model.scan != nil)
 
                 }.padding(.horizontal, 18).padding(.bottom, 16).frame(minHeight: geo.size.height)

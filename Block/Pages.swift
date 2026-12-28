@@ -3,6 +3,7 @@ import CloudKit
 
 struct SettingsScreen: View {
     @Environment(Model.self) var model
+    @State private var removingPaper = false
     @AppStorage("haptics") private var haptics = true
     var body: some View {
         ScrollView {
@@ -16,11 +17,33 @@ struct SettingsScreen: View {
                         Label("Paired", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Style.mint)
                     }
                     Divider()
-                    row("Test sticker", "wave.3.right.circle") { model.read(.check) }
+                    if model.data.block != nil {
+                        row("Test sticker", "wave.3.right.circle") { model.read(.check) }
+                    }
                     if !model.active {
-                        row("Replace sticker", "arrow.triangle.2.circlepath") { model.confirmReplace = true }
+                        row(model.data.block == nil ? "Pair sticker" : "Replace sticker", "arrow.triangle.2.circlepath") {
+                            if model.data.block == nil { model.read(.pair) } else { model.confirmReplace = true }
+                        }
+                        Divider()
+                        row(model.data.paper == nil ? "Print a paper Block" : "Replace paper Block", "printer") {
+                            model.printing = true
+                        }
+                        if model.data.paper != nil && model.data.block != nil {
+                            Divider()
+                            row("Remove paper Block", "qrcode") { removingPaper = true }
+                                .alert("Stop accepting the paper code?", isPresented: $removingPaper) {
+                                    Button("Cancel", role: .cancel) {}
+                                    Button("Remove paper", role: .destructive) { _ = model.setPaper(nil) }
+                                } message: { Text("All printed copies will stop working. Your sticker will stay paired.") }
+                        }
+                    }
+                    Divider()
+                    row("Connect Mac", "laptopcomputer") { model.macPanel = true }
+                    if let error = MacSync.shared.message {
+                        Text(error).font(.footnote).foregroundStyle(Style.mint)
                     }
                 }.plate()
+                if model.data.block != nil {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         RowIcon("square.stack.3d.up.fill")
@@ -41,7 +64,12 @@ struct SettingsScreen: View {
                         }
                     }
                 }.plate()
+                }
                 VStack(spacing: 8) {
+                    if !model.active {
+                        row("Accountability", "person.2") { model.accountabilityPanel = true }
+                        Divider()
+                    }
                     Toggle(isOn: $haptics) { Label("Haptics", systemImage: "iphone.radiowaves.left.and.right") }
                         .tint(Style.mint).frame(minHeight: 44)
                     Divider()
@@ -55,7 +83,10 @@ struct SettingsScreen: View {
                     #endif
                     Divider()
                     row("Lost your Block?", "lock.open") {
-                        if model.active { model.confirmUnlock = true }
+                        if model.active {
+                            if (model.data.accountability ?? []).isEmpty { model.confirmUnlock = true }
+                            else { model.recovery = true }
+                        } else if model.data.block == nil { model.printing = true }
                         else { model.confirmReplace = true }
                     }
                 }.plate()
@@ -91,12 +122,16 @@ struct Help: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Detail("wave.3.right", "Pair one sticker", "Use an NTAG213, 215 or 216. Separate it from other tags. Hold the top back edge of your unlocked iPhone flat against it until you feel the scan.")
+                    Detail("qrcode", "Prefer paper?", "Choose Print a paper Block during setup or between sessions. Scan the same paper to start and stop. Replacing it invalidates every old copy.")
+                    Detail("laptopcomputer", "Connect Mac", "Enter the code from Settings → Connect Mac on your Mac. Keep Block open there. If a session is out of date, reopen Block on your iPhone while online.")
                     Detail("pause.fill", "Start and finish", "Open Block, tap Scan to block and touch the sticker. Put it somewhere out of reach. When you’re done, tap Scan to unblock and use the same sticker.")
                     Detail("iphone", "Having trouble?", "Move the sticker away from metal and remove thick cases. Check Screen Time access in Settings. You can test the sticker in Block’s settings without starting a session.")
-                    Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? at the bottom of Settings, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
+                    Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? at the bottom of Settings, then confirm. If you use Accountability, you can send a fresh photo or choose a private unlock. You can always revoke Block’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
                     Text("Block keeps your app choices, sticker IDs and sessions on this phone. Friends uses Cloudflare to store a display name, small profile photo, streak, expiry and friend connections. Requests show your name. Accepted friends see your photo and streak.").foregroundStyle(.secondary)
+                    Text("Mac sync shares the current mode name, session start and connection status through Cloudflare. App and site lists stay local. Disconnect under Connect Mac.").foregroundStyle(.secondary)
+                    Text("Accountability sends a photo to consenting Block friends only when you confirm. Photos are available for up to 24 hours. Recipients can keep copies.").foregroundStyle(.secondary)
                     Text("Delete your Friends profile in Edit profile. To erase everything, end the current session and choose Delete Block data in Settings.").foregroundStyle(.secondary)
                     if !previousOwner.isEmpty {
                         Button("Delete old iCloud profile", role: .destructive) { confirmLegacy = true }

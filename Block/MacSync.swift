@@ -1,0 +1,134 @@
+import SwiftUI
+
+@MainActor @Observable final class MacSync {
+    static let shared = MacSync()
+    private let location = URL.applicationSupportDirectory.appending(path: "mac-session.json")
+    private struct Link: Codable {
+        var key: String
+        var revision: Int
+    }
+    private var link: Link?
+    var enabled: Bool { link != nil }
+    private(set) var linked = false
+    private(set) var offer: String?
+    private(set) var expires: Date?
+    private(set) var busy = false
+    private(set) var message: String?
+    private var lastSent: Date?
+    init() {
+        if let raw = try? Data(contentsOf: location) { link = try? JSONDecoder().decode(Link.self, from: raw) }
+    }
+
+    private func write(_ item: Link) throws {
+        try JSONEncoder().encode(item).write(to: location, options: [.atomic,.completeFileProtection])
+        link = item
+    }
+
+    func begin(_ model: Model) async {
+        guard !busy, !model.active else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            if link == nil { try write(Link(key: CompanionTransport.credential(), revision: 0)) }
+            guard let link else { return }
+            let response = try await CompanionTransport.call("offer", token: link.key)
+            offer = response.code
+            expires = Date().addingTimeInterval(300)
+            await publish(model)
+        } catch { message = error.localizedDescription }
+    }
+
+    func publish(_ model: Model) async {
+        guard var current = link else { return }
+        current.revision += 1
+        do {
+            try write(current)
+            let state = CompanionState(mode: model.active ? model.data.mode : nil,
+                                       started: model.data.started.map { Int($0.timeIntervalSince1970) },
+                                       version: current.revision)
+            let reply = try await CompanionTransport.call("publish", token: current.key, body: state)
+            guard link?.revision == current.revision else { return }
+            linked = reply.linked == true
+            if linked && reply.code == nil { offer = nil; expires = nil }
+            if let deadline = expires, deadline <= Date() { offer = nil; expires = nil }
+            lastSent = Date()
+            message = nil
+        } catch {
+            guard link?.revision == current.revision, !Task.isCancelled else { return }
+            if (error as? CompanionTransport.Issue)?.status == 401 {
+                linked = false
+                message = "Pair your Mac again."
+            } else { message = "Mac sync paused. Check your connection." }
+        }
+    }
+
+    func retry(_ model: Model) async {
+        if message != nil || (model.active && Date().timeIntervalSince(lastSent ?? .distantPast) > 1800) {
+            await publish(model)
+        }
+    }
+
+    func disconnect() async -> Bool {
+        guard let current = link else { return true }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await CompanionTransport.call("unpair", token: current.key)
+            try FileManager.default.removeItem(at: location)
+            link = nil
+            lastSent = nil
+            linked = false
+            message = nil
+            offer = nil
+            expires = nil
+            return true
+        } catch { message = "Connect to the internet to disconnect this Mac."; return false }
+    }
+}
+
+struct MacPanel: View {
+    @Environment(Model.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var sync = MacSync.shared
+    var body: some View {
+        VStack(spacing: 18) {
+            PanelHeader(title: "Connect Mac") { dismiss() }
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "laptopcomputer.and.iphone").font(.system(size: 54)).foregroundStyle(Style.mint)
+                        .padding(.top, 20)
+                    if let code = sync.offer, let deadline = sync.expires, deadline > Date() {
+                        VStack(spacing: 10) {
+                            Text(code).tracking(2).font(.system(size: 27, weight: .semibold, design: .monospaced))
+                                .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Style.mint)
+                            Text(timerInterval: min(Date(),deadline)...deadline, countsDown: true)
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }.plate()
+                        Text("Enter this code in Block for Mac. Pairing another Mac replaces the previous one.")
+                    } else if sync.linked {
+                        Text("Mac connected").font(Style.heading(32))
+                        Text("Keep Block running on your Mac. Your iPhone controls the session. Choose Mac apps and websites there.")
+                    } else {
+                        Text("Pair a Mac to follow your sessions. Only the mode name, start time and sync status go to Cloudflare. Your lists stay on each device.")
+                    }
+                    if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
+                    if !model.active {
+                        Action(sync.enabled ? "New pairing code" : "Get pairing code", "laptopcomputer") {
+                            Task { await sync.begin(model) }
+                        }.disabled(sync.busy)
+                        if sync.enabled {
+                            Button("Disconnect Mac") { Task { _ = await sync.disconnect() } }.foregroundStyle(.secondary)
+                        }
+                    }
+                }.multilineTextAlignment(.center)
+            }
+        }.padding(.horizontal, 20).padding(.bottom, 20)
+            .task {
+                while !Task.isCancelled {
+                    if sync.enabled && !sync.busy { await sync.publish(model) }
+                    do { try await Task.sleep(for: .seconds(7)) } catch { break }
+                }
+            }
+    }
+}
