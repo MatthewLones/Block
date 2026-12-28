@@ -42,7 +42,8 @@ import XCTest
         present("Scan to unblock")
         XCTAssertTrue(app.staticTexts["clock"].exists)
         tap("tab.settings")
-        XCTAssertTrue(app.switches["10-second rings"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.switches["Haptics"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.switches["10-second rings"].exists)
         tap("tab.home")
         tap("Scan to unblock")
         tap("Sticker A")
@@ -60,6 +61,12 @@ import XCTest
         grid.name = "Activity grid"
         grid.lifetime = .keepAlways
         add(grid)
+        for weekday in ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] {
+            XCTAssertTrue(app.staticTexts[weekday].firstMatch.waitForExistence(timeout: 5))
+        }
+        app.staticTexts["Wednesday"].firstMatch.swipeRight()
+        present("Today")
+        tap("Today")
         tap("Earlier weeks")
         present("Today")
         tap("Today")
@@ -73,6 +80,54 @@ import XCTest
         app.swipeUp()
         tap("Show more (6)")
         XCTAssertFalse(app.buttons["Show more (6)"].exists)
+    }
+
+    func testModesAndProfile() {
+        setupBlock()
+        tap("tab.apps")
+        tap("New mode")
+        tap("Work")
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        tap("Videos")
+        tap("Save")
+        present("New mode")
+        XCTAssertTrue(app.staticTexts["Videos"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Community"].exists)
+        app.terminate()
+        app.launchArguments = ["-uiTest"]
+        app.launch()
+        present("Scan to block")
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "Home with Work selected"
+        screen.lifetime = .keepAlways
+        add(screen)
+        tap("tab.apps")
+        XCTAssertTrue(app.staticTexts["Videos"].waitForExistence(timeout: 5))
+        tap("mode.menu")
+        tap("Home")
+        XCTAssertTrue(app.staticTexts["Community"].waitForExistence(timeout: 6))
+        tap("tab.home")
+        tap("Scan to block")
+        tap("Sticker A")
+        present("Scan to unblock")
+        XCTAssertFalse(app.buttons["mode.menu"].firstMatch.isEnabled)
+        tap("Profile")
+        present("Invite a friend")
+        tap("Edit name")
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Sam")
+        tap("Save")
+        present("Invite a friend")
+        let profile = XCTAttachment(screenshot: app.screenshot())
+        profile.name = "Profile"
+        profile.lifetime = .keepAlways
+        add(profile)
+        tap("Done")
+        tap("Scan to unblock")
+        tap("Sticker A")
+        present("Scan to block")
     }
 
     func testRoundTrip() {
@@ -105,7 +160,8 @@ import XCTest
         tap("Share streak")
         present("Share badge")
         tap("Done")
-        tap("Friends")
+        tap("Profile")
+        present("Invite a friend")
         present("Done")
     }
 

@@ -10,7 +10,55 @@ struct Session: Identifiable, Codable {
     var emergency: Bool
 }
 
+struct FocusMode: Codable {
+    let name: String
+    var selection: FamilyActivitySelection
+    var groups: [CategoryGroup]?
+    #if targetEnvironment(simulator) && DEBUG
+    var examples = Set<String>()
+    #endif
+}
+
 struct BlockData: Codable {
+    // Keep the selected list in its original fields for upgrades and shield restoration.
+    var modeName: String?
+    var otherModes: [FocusMode]?
+    var mode: String { modeName ?? "Home" }
+    var modeNames: [String] { ([mode] + (otherModes ?? []).map(\.name)).sorted() }
+    func permits(_ name: String, renaming: Bool = false) -> Bool {
+        !name.isEmpty && name.count <= 24 && !modeNames.contains {
+            !(renaming && $0 == mode) && $0.caseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
+    private var snapshot: FocusMode {
+        var result = FocusMode(name: mode, selection: selection, groups: groups)
+        #if targetEnvironment(simulator) && DEBUG
+        result.examples = examples
+        #endif
+        return result
+    }
+
+    mutating func beginMode(_ name: String) {
+        otherModes = (otherModes ?? []) + [snapshot]
+        modeName = name
+    }
+
+    mutating func activate(_ name: String, discardingCurrent: Bool = false) -> Bool {
+        guard started == nil, var saved = otherModes,
+              let index = saved.firstIndex(where: { $0.name == name }) else { return false }
+        let target = saved.remove(at: index)
+        if !discardingCurrent { saved.append(snapshot) }
+        modeName = target.name
+        selection = target.selection
+        groups = target.groups
+        #if targetEnvironment(simulator) && DEBUG
+        examples = target.examples
+        #endif
+        otherModes = saved
+        return true
+    }
+
     var welcomed = false
     var block: Data?
     // Optional keys keep the original on-device pairing and history readable.
@@ -76,6 +124,8 @@ enum Scan: String, Identifiable {
     var message: String?
     var working = false
     var picking = false
+    var creatingMode = false
+    var profile = false
     var showHelp = false
     var confirmUnlock = false
     var confirmReplace = false
@@ -172,6 +222,9 @@ enum Scan: String, Identifiable {
         page = .home
         var next = data
         next.started = nil
+        next.otherModes = nil
+        next.modeName = nil
+        creatingMode = false
         next.groups = nil
         next.selection = FamilyActivitySelection(includeEntireCategory: true)
         #if targetEnvironment(simulator) && DEBUG
@@ -208,9 +261,28 @@ enum Scan: String, Identifiable {
         save(next)
     }
 
-    func select(_ choice: FamilyActivitySelection, groups: [CategoryGroup], examples: Set<String> = []) {
-        guard !active, allowed else { return }
+    var canEditModes: Bool { allowed && !active && scan == nil && !working }
+    func switchMode(_ name: String, discard: Bool = false) {
         var next = data
+        guard canEditModes, next.activate(name, discardingCurrent: discard), next.count > 0 else { return }
+        if save(next) { feedback += 1 }
+    }
+
+    func renameMode(_ name: String) {
+        guard canEditModes, data.permits(name, renaming: true) else { return }
+        var next = data
+        next.modeName = name
+        save(next)
+    }
+
+    func select(_ choice: FamilyActivitySelection, groups: [CategoryGroup], examples: Set<String> = [],
+                creating name: String? = nil) {
+        guard canEditModes else { return }
+        var next = data
+        if let name {
+            guard next.permits(name) else { return }
+            next.beginMode(name)
+        }
         next.selection = choice
         next.groups = groups
         #if targetEnvironment(simulator) && DEBUG
@@ -307,6 +379,7 @@ enum Scan: String, Identifiable {
         clear()
         if save(BlockData()) {
             Friends.shared.disconnect()
+            UserDefaults.standard.removeObject(forKey: "profileName")
             page = .home
             #if targetEnvironment(simulator) && DEBUG
             allowed = false

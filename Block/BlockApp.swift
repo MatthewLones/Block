@@ -1,5 +1,6 @@
 import SwiftUI
 import FamilyControls
+import CloudKit
 
 @main
 struct BlockApp: App {
@@ -19,8 +20,14 @@ struct BlockApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                     if phase == .active { Task { await Friends.shared.update(model) } }
                 }
-                .onChange(of: Friends.shared.present, initial: true) { _, present in
-                    if present { model.page = .activity }
+                .onChange(of: Friends.shared.present && model.step == .ready, initial: true) { _, present in
+                    if present {
+                        Friends.shared.present = false
+                        model.profile = true
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
+                    Friends.shared.accountChanged()
                 }
         }
     }
@@ -60,6 +67,8 @@ struct Root: View {
         .animation(reduced ? nil : .smooth(duration: 0.25), value: model.step)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: model.scanPulse) { _, _ in haptics }
         .sensoryFeedback(.success, trigger: model.feedback) { _, _ in haptics }
+        .sheet(isPresented: $model.creatingMode) { PickerSheet(creating: true).sheetStyle() }
+        .sheet(isPresented: $model.profile) { ProfileView().sheetStyle() }
         .sheet(isPresented: $model.picking) { PickerSheet().sheetStyle() }
         .sheet(isPresented: $model.showHelp) { Help().sheetStyle() }
         .alert("Block", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -83,7 +92,7 @@ struct Root: View {
                 haptics = true
                 model.deleteData()
             }
-        } message: { Text("Erase your pairing, selection and history on this iPhone. This stops profile updates. Delete your iCloud profile separately in Activity → Friends.") }
+        } message: { Text("Erase your pairing, selection and history on this iPhone. This stops profile updates. Delete your iCloud profile separately in Profile → Friends.") }
         #if targetEnvironment(simulator) && DEBUG
         .alert("Simulate a scan", isPresented: Binding(get: { model.scan != nil }, set: { _ in })) {
             Button("Sticker A") { model.message = model.finish(.read(Data([1,2,3,4,5,6,7]))) ?? model.message }
@@ -186,7 +195,10 @@ struct Home: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
-                    Heading("Block")
+                    HStack {
+                        Heading("Block")
+                        ProfileButton()
+                    }
                     Spacer(minLength: 6)
                     Button { model.replayTurn() } label: {
                         BlockFace(start: model.data.started, home: true,
@@ -203,15 +215,17 @@ struct Home: View {
                             .multilineTextAlignment(.center).accessibilityIdentifier("clock")
                     }
                     Spacer(minLength: 24)
-                    Button { model.page = .apps } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "square.grid.2x2.fill").foregroundStyle(Style.mint)
-                            Text(model.data.summary).lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.font(.subheadline.weight(.medium)).padding(.horizontal, 18)
-                            .frame(minHeight: 52).charcoalButton()
-                    }.buttonStyle(BlockPress()).padding(.bottom, 12)
+                    HStack(spacing: 10) {
+                        ModeMenu()
+                        Button { model.page = .apps } label: {
+                            HStack(spacing: 6) {
+                                Spacer(minLength: 0)
+                                Text(model.data.summary).lineLimit(2).minimumScaleFactor(0.78)
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                            }.font(.subheadline.weight(.medium)).padding(.horizontal, 14)
+                                .frame(minHeight: 52).charcoalButton()
+                        }.buttonStyle(BlockPress())
+                    }.padding(.bottom, 12)
                     Action(model.active ? "Scan to unblock" : "Scan to block", "wave.3.right") {
                         model.read(model.active ? .stop : .start)
                     }.disabled(model.scan != nil)

@@ -1,9 +1,6 @@
 import SwiftUI
 
 struct SettingsScreen: View {
-    #if DEBUG
-    @AppStorage(RingPreview.key) private var fastRings = RingPreview.enabledByDefault
-    #endif
     @Environment(Model.self) var model
     @AppStorage("haptics") private var haptics = true
     var body: some View {
@@ -47,12 +44,6 @@ struct SettingsScreen: View {
                     Toggle(isOn: $haptics) { Label("Haptics", systemImage: "iphone.radiowaves.left.and.right") }
                         .tint(Style.mint).frame(minHeight: 44)
                     Divider()
-                    #if DEBUG
-                    Toggle(isOn: $fastRings) {
-                        Label("10-second rings", systemImage: "timer")
-                    }.tint(Style.mint).frame(minHeight: 44)
-                    Divider()
-                    #endif
                     row("Help & privacy", "questionmark.circle") { model.showHelp = true }
                     Divider()
                     if model.active {
@@ -101,13 +92,12 @@ struct Help: View {
                     Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? on the Home screen, then Unblock now. Pair another sticker in Settings. You can always revoke Block’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
-                    Text("Block keeps your paired sticker identifiers, Screen Time selections and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Optional Friends profiles use iCloud to share a name, streak and update day. Apple may also show participant identities.").foregroundStyle(.secondary)
+                    Text("Block keeps your paired sticker identifiers, focus modes, display name and session history on this iPhone. The Activity tab measures session time, not app usage. Block never writes to the sticker. Optional Friends profiles use iCloud to share a name, streak and update day. Apple may also show participant identities.").foregroundStyle(.secondary)
                     Text("To erase local data, end any active session and choose Delete local data in Block’s settings. Manage your optional iCloud profile separately.").foregroundStyle(.secondary)
                     Button("Manage iCloud profile") { manage = true }
                         .foregroundStyle(Style.mint).frame(minHeight: 44)
                         .sheet(isPresented: $manage) {
-                            let now = Date()
-                            FriendsView(streak: model.book.including(model.data.started, now: now).streak(now: now)).sheetStyle()
+                            ProfileView().sheetStyle()
                         }
                 }.padding(.bottom, 32)
             }

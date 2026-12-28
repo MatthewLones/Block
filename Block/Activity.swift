@@ -5,7 +5,6 @@ struct Activity: View {
     @State private var selection: Date?
     @State private var limit = 8
     @State private var badge: ShareBadge?
-    @State private var friends = false
     @Environment(\.calendar) private var calendar
 
     var body: some View {
@@ -19,9 +18,7 @@ struct Activity: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     HStack {
                         Heading("Activity")
-                        Button { friends = true } label: {
-                            Image(systemName: "person.2.fill").frame(width: 44, height: 44).charcoalButton()
-                        }.buttonStyle(.plain).accessibilityLabel("Friends")
+                        ProfileButton()
                     }
                     VStack(spacing: 16) {
                         HStack {
@@ -77,15 +74,8 @@ struct Activity: View {
                     }
                 }.padding(.horizontal, 18).padding(.bottom, 28)
             }
-            .sheet(isPresented: $friends) { FriendsView(streak: streak).sheetStyle() }
         }
         .sheet(item: $badge) { item in BadgeSheet(badge: item).sheetStyle() }
-        .onChange(of: Friends.shared.present) { _, show in
-            if show { friends = true; Friends.shared.present = false }
-        }
-        .onAppear {
-            if Friends.shared.present { friends = true; Friends.shared.present = false }
-        }
     }
 }
 
@@ -94,50 +84,65 @@ private struct FocusGrid: View {
     let today, day: Date
     let select: (Date) -> Void
     private let weeks = 13
-    private var first: Date { min(book.totals.keys.min() ?? today, today) }
-    private var start: Date {
-        let week = book.calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today
-        let distance = max(0, book.calendar.dateComponents([.day], from: day, to: week).day ?? 0)
-        let page = (distance + 6) / 7 / weeks
-        return book.offset(week, by: -7 * (weeks - 1 + weeks * page))
+    @State private var page: Int? = 0
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var span: Int { weeks * 7 }
+    // Always align the first row with Sunday regardless of the region's first weekday.
+    private var latestStart: Date {
+        book.offset(today, by: 1 - book.calendar.component(.weekday, from: today) - 7 * (weeks - 1))
+    }
+    private var oldest: Int {
+        let first = book.totals.keys.min() ?? today
+        let days = book.calendar.dateComponents([.day], from: first, to: latestStart).day ?? 0
+        return -max(3, (days + span - 1) / span)
+    }
+
+    private func move(to index: Int) {
+        withAnimation(reduced ? nil : .snappy) { page = index }
+        if index == 0 { select(today) }
     }
 
     var body: some View {
-        let start = start
-        let end = book.offset(start, by: weeks * 7 - 1)
+        let index = page ?? 0
+        let start = book.offset(latestStart, by: index * span)
+        let end = book.offset(start, by: span - 1)
         VStack(spacing: 8) {
             HStack(spacing: 5) {
-                Button { select(max(first, book.offset(day, by: -91))) } label: {
+                Button { move(to: index - 1) } label: {
                     Image(systemName: "chevron.left").frame(width: 34, height: 44)
-                }.disabled(start <= first).accessibilityLabel("Earlier weeks")
-                Text(start.formatted(.dateTime.month(.abbreviated)) + " – " +
-                     min(end, today).formatted(.dateTime.month(.abbreviated).year()))
-                    .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer()
-                if day != today {
-                    Button("Today") { select(today) }.foregroundStyle(Style.mint).font(.caption.bold())
+                }.disabled(index <= oldest).accessibilityLabel("Earlier weeks")
+                Text(start.formatted(.dateTime.month(.abbreviated).day()) + " – " +
+                     min(end, today).formatted(.dateTime.month(.abbreviated).day().year()))
+                    .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
+                Spacer(minLength: 0)
+                if day != today || index != 0 {
+                    Button("Today") { move(to: 0) }.foregroundStyle(Style.mint).font(.caption.bold())
                 }
-                Button { select(min(today, book.offset(day, by: 91))) } label: {
+                Button { move(to: index + 1) } label: {
                     Image(systemName: "chevron.right").frame(width: 34, height: 44)
-                }.disabled(end >= today).accessibilityLabel("Later weeks")
+                }.disabled(index >= 0).accessibilityLabel("Later weeks")
             }.buttonStyle(.plain)
-            HStack(spacing: 4) {
-                VStack(spacing: 4) {
-                    ForEach(0..<7, id: \.self) { row in
-                        let date = book.offset(start, by: row)
-                        Text(row.isMultiple(of: 2) ? date.formatted(.dateTime.weekday(.narrow)) : "")
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .frame(width: 13).frame(maxHeight: .infinity)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(oldest...0, id: \.self) { number in
+                        grid(start: book.offset(latestStart, by: number * span))
+                            .containerRelativeFrame(.horizontal).id(number)
                     }
-                }
-                ForEach(0..<weeks, id: \.self) { column in
-                    VStack(spacing: 4) {
-                        ForEach(0..<7, id: \.self) { row in
-                            square(book.offset(start, by: 7 * column + row))
-                        }
-                    }
-                }
-            }.aspectRatio(2, contentMode: .fit)
+                }.scrollTargetLayout()
+            }
+            .frame(height: 150)
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            .defaultScrollAnchor(.trailing)
+            .scrollPosition(id: $page, anchor: .center)
+            .onChange(of: page) { _, value in
+                guard let value else { return }
+                let first = book.offset(latestStart, by: value * span)
+                let last = book.offset(first, by: span - 1)
+                let recent = book.totals.keys.filter { $0 >= first && $0 <= last }.max()
+                select(value == 0 ? today : recent ?? last)
+            }
+            .onChange(of: latestStart) { _, _ in move(to: 0) }
             HStack(spacing: 5) {
                 Text("Less")
                 ForEach([0, 1, 900, 1800, 3600, 7200], id: \.self) { seconds in
@@ -148,6 +153,25 @@ private struct FocusGrid: View {
                 Text("\(book.totals.count) active " + (book.totals.count == 1 ? "day" : "days"))
             }.font(.caption2).foregroundStyle(.secondary).padding(.top, 6)
         }
+    }
+
+    private func grid(start: Date) -> some View {
+        HStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(0..<7, id: \.self) { row in
+                    Text(book.offset(start, by: row).formatted(.dateTime.weekday(.wide)))
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxHeight: .infinity)
+                }
+            }.frame(width: 65, alignment: .leading)
+            ForEach(0..<weeks, id: \.self) { column in
+                VStack(spacing: 3) {
+                    ForEach(0..<7, id: \.self) { row in
+                        square(book.offset(start, by: 7 * column + row))
+                    }
+                }
+            }
+        }.frame(height: 150)
     }
 
     func color(_ seconds: Double) -> Color {
@@ -171,7 +195,7 @@ private struct FocusGrid: View {
     }
 }
 
-private struct ShareBadge: Identifiable {
+struct ShareBadge: Identifiable {
     let id = UUID()
     let kind, value: String
     let date: Date
@@ -199,7 +223,7 @@ private struct ShareBadge: Identifiable {
     }
 }
 
-private struct BadgeSheet: View {
+struct BadgeSheet: View {
     let badge: ShareBadge
     @Environment(\.dismiss) private var dismiss
     @State private var rendered: Image?

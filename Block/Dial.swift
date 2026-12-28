@@ -1,17 +1,9 @@
 import SwiftUI
 
-#if DEBUG
-enum RingPreview {
-    static let key = "previewRingsBuild4"
-    static let enabledByDefault = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "6"
-}
-#endif
-
 struct HourDial: View {
     let elapsed: TimeInterval
-    var period: TimeInterval = 3600
     var body: some View {
-        let laps = max(0, elapsed) / period
+        let laps = max(0, elapsed) / 3600
         let complete = min(4, Int(laps))
         let fraction = laps - floor(laps)
         let angle = Angle.degrees(360 * fraction)
@@ -41,11 +33,6 @@ struct BlockFace: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("haptics") private var haptics = true
     @Environment(Model.self) private var model
-    #if DEBUG
-    @AppStorage(RingPreview.key) private var fastRings = RingPreview.enabledByDefault
-    #else
-    private let fastRings = false
-    #endif
     private var playable: UUID? {
         guard home, phase != .background, model.page == .home else { return nil }
         return model.turn
@@ -72,8 +59,8 @@ struct BlockFace: View {
             .opacity(active ? 1 : 0.55)
             .animation(reduced ? nil : .easeInOut(duration: 0.32), value: active)
             if let start {
-                TimelineView(.periodic(from: start, by: fastRings && !reduced ? 1.0 / 30 : 1)) { tick in
-                    HourDial(elapsed: tick.date.timeIntervalSince(start), period: fastRings ? 10 : 3600)
+                TimelineView(.periodic(from: start, by: 1)) { tick in
+                    HourDial(elapsed: tick.date.timeIntervalSince(start))
                 }
             }
             if let symbol {

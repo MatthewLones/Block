@@ -20,6 +20,10 @@ extension BlockData {
 }
 
 struct PickerSheet: View {
+    var creating = false
+    @State private var name = ""
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSave: Bool { !empty && (!creating || model.data.permits(cleanName)) }
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft = FamilyActivitySelection(includeEntireCategory: true)
@@ -37,13 +41,28 @@ struct PickerSheet: View {
             HStack {
                 Button("Cancel") { dismiss() }.buttonStyle(.plain)
                 Spacer()
-                Text("Choose apps").font(.headline)
+                Text(creating ? "New mode" : "Choose apps").font(.headline)
                 Spacer()
                 Button("Save") {
                     dismiss()
-                    model.select(draft, groups: groups, examples: examples)
-                }.buttonStyle(.plain).foregroundStyle(Style.mint).disabled(empty).opacity(empty ? 0.36 : 1)
+                    model.select(draft, groups: groups, examples: examples, creating: creating ? cleanName : nil)
+                }.buttonStyle(.plain).foregroundStyle(Style.mint).disabled(!canSave).opacity(!canSave ? 0.36 : 1)
             }.padding(.horizontal, 20).padding(.top, 24).frame(minHeight: 62)
+            if creating {
+                TextField("Mode name", text: $name).textFieldStyle(.roundedBorder)
+                    .onChange(of: name) { _, value in name = String(value.prefix(24)) }
+                    .padding(.horizontal, 20)
+                if !cleanName.isEmpty && !model.data.permits(cleanName) {
+                    Text("That name is in use.").font(.footnote).foregroundStyle(Style.mint)
+                } else if cleanName.isEmpty {
+                    HStack {
+                        ForEach(["Work", "Play", "Study", "Sleep"].filter { model.data.permits($0) }, id: \.self) { item in
+                            Button(item) { name = item }.font(.subheadline).padding(.horizontal, 12)
+                                .frame(minHeight: 36).charcoalButton()
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }
             #if targetEnvironment(simulator) && DEBUG
             List(["Social", "Videos", "Games"], id: \.self) { example in
                 Button {
@@ -59,6 +78,7 @@ struct PickerSheet: View {
             }))
             #endif
         }.onAppear {
+            guard !creating else { return }
             groups = model.data.groups ?? []
             draft = model.data.selection
             #if targetEnvironment(simulator) && DEBUG
@@ -74,6 +94,16 @@ struct Apps: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading("Apps")
+                HStack {
+                    ModeMenu()
+                    Spacer()
+                    if model.canEditModes {
+                        Button { model.creatingMode = true } label: {
+                            Label("New mode", systemImage: "plus").font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 14).frame(height: 44).charcoalButton()
+                        }.buttonStyle(.plain)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     Text(model.data.summary).font(.subheadline.weight(.medium)).foregroundStyle(Style.mint)
                     Divider()
@@ -178,5 +208,62 @@ struct SelectionTree: View {
             }
             entries(looseApps, looseSites)
         }
+    }
+}
+
+struct ModeMenu: View {
+    @Environment(Model.self) private var model
+    @State private var renaming = false
+    @State private var deleting = false
+    @State private var draft = ""
+    private var clean: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var icon: String {
+        switch model.data.mode.lowercased() {
+        case "home": "house.fill"
+        case "work": "briefcase.fill"
+        case "play": "gamecontroller.fill"
+        case "study": "book.fill"
+        case "sleep": "moon.fill"
+        default: "scope"
+        }
+    }
+    var body: some View {
+        Menu {
+            ForEach(model.data.modeNames, id: \.self) { option in
+                Button { model.switchMode(option) } label: {
+                    if model.data.mode == option { Label(option, systemImage: "checkmark") }
+                    else { Text(option) }
+                }
+            }
+            Divider()
+            Button("New mode", systemImage: "plus") { model.creatingMode = true }
+            Button("Rename mode", systemImage: "pencil") { draft = model.data.mode; renaming = true }
+            if model.data.modeNames.count > 1 {
+                Button("Delete mode", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(Style.mint)
+                Text(model.data.mode).lineLimit(1).truncationMode(.tail)
+                Image(systemName: model.active ? "lock.fill" : "chevron.down")
+                    .font(.caption.bold()).foregroundStyle(.secondary)
+            }.font(.subheadline.weight(.semibold)).padding(.horizontal, 16)
+                .frame(minHeight: 52).charcoalButton()
+        }.buttonStyle(.plain).disabled(!model.canEditModes)
+            .accessibilityLabel("Focus mode, " + model.data.mode)
+            .accessibilityIdentifier("mode.menu")
+            .alert("Rename mode", isPresented: $renaming) {
+                TextField("Mode name", text: $draft)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") { model.renameMode(clean) }.disabled(!model.data.permits(clean, renaming: true))
+            }
+            .alert("Delete \(model.data.mode)?", isPresented: $deleting) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete mode", role: .destructive) {
+                    if let first = model.data.modeNames.first(where: { $0 != model.data.mode }) {
+                        model.switchMode(first, discard: true)
+                    }
+                }
+            } message: { Text("This removes its app list. Past sessions stay in Activity.") }
     }
 }
