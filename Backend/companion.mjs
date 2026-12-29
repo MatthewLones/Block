@@ -1,7 +1,15 @@
 // Short-lived pairing code. Only the phone may publish a session.
 const answer = (data,status=200) => Response.json(data,{status,headers:{'cache-control':'no-store'}})
 const error = (message,status=400) => answer({error:message},status)
-export async function companion(route, key, sql, data, now) {
+// Only authenticated participants receive a key. Rotates with either credential.
+// No database credential, discovery identifier or key goes through the socket.
+async function nearby(data, phone, mac) {
+  if (!phone || !mac || data.nearby !== true) return {}
+  const context = new TextEncoder().encode('block-nearby-v1:' + phone + ':' + mac)
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',context))
+  return {nearbyKey:btoa(String.fromCharCode(...bytes))}
+}
+export async function companion(route, key, sql, data, now, notify=()=>{}) {
   if (route === '/v1/offer') {
     const code = crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
     await sql(`INSERT INTO companions(phone,offer,deadline,updated) VALUES(?,?,?,?)
@@ -11,12 +19,17 @@ export async function companion(route, key, sql, data, now) {
   }
   if (route === '/v1/claim') {
     if (typeof data.code !== "string" || !/^[A-F0-9]{12}$/.test(data.code)) return error('Check the pairing code.')
+    const old = await sql('SELECT mac FROM companions WHERE offer=? AND deadline>?',data.code,now).first()
     const row = await sql(`UPDATE companions SET mac=?,offer=NULL,deadline=NULL WHERE offer=? AND deadline>? AND phone<>?
-      RETURNING started,mode,version,updated`,key,data.code,now,key).first()
-    return row ? answer(row) : error('That code is invalid or expired.',409)
+      RETURNING phone,started,mode,version,updated`,key,data.code,now,key).first()
+    if (!row) return error('That code is invalid or expired.',409)
+    if (old?.mac && old.mac !== key) notify(old.mac,'refresh')
+    const {phone,...session} = row
+    return answer({...session,...await nearby(data,phone,key)})
   }
   if (route === '/v1/unpair') {
-    await sql('DELETE FROM companions WHERE phone=?1 OR mac=?1',key).run()
+    const removed = await sql('DELETE FROM companions WHERE phone=?1 OR mac=?1 RETURNING mac',key).first()
+    if (removed?.mac) notify(removed.mac,'refresh')
     return answer({ok:true})
   }
   if (route === '/v1/publish') {
@@ -25,12 +38,17 @@ export async function companion(route, key, sql, data, now) {
         (started !== null && (!Number.isSafeInteger(started) || started > now+3600 || started < 0 ||
           typeof mode !== 'string' || mode.length > 180 || /[\p{Cc}\p{Bidi_Control}]/u.test(mode)))) return error('Invalid session.')
     const row=await sql(`UPDATE companions SET started=?,mode=?,version=?,updated=?
-         WHERE phone=? AND version<=? RETURNING mac IS NOT NULL AS linked,offer`,
+         WHERE phone=? AND version<? RETURNING mac,offer`,
          started,started === null ? null : mode,version,now,key,version).first()
-    if (row) return answer({linked:!!row.linked,code:row.offer})
-    const current=await sql('SELECT mac IS NOT NULL AS linked FROM companions WHERE phone=?',key).first()
-    return current ? answer({linked:!!current.linked}) : error('Pair this Mac again.',401)
+    if (row) {
+      if (row.mac) notify(row.mac,JSON.stringify({started,mode:started === null ? null : mode,version,updated:now}))
+      return answer({linked:!!row.mac,code:row.offer,...await nearby(data,key,row.mac)})
+    }
+    const current=await sql('SELECT mac,offer FROM companions WHERE phone=?',key).first()
+    return current ? answer({linked:!!current.mac,code:current.offer,...await nearby(data,key,current.mac)}) : error('Pair this Mac again.',401)
   }
-  const row=await sql('SELECT started,mode,version,updated FROM companions WHERE mac=?',key).first()
-  return row ? answer(row) : error('Pair your iPhone to continue.',401)
+  const row=await sql('SELECT phone,started,mode,version,updated FROM companions WHERE mac=?',key).first()
+  if (!row) return error('Pair your iPhone to continue.',401)
+  const {phone,...session} = row
+  return answer({...session,...await nearby(data,phone,key)})
 }

@@ -29,6 +29,12 @@ private struct MacApp: Identifiable {
     private var activation:NSObjectProtocol?
     private var wake:NSObjectProtocol?
     private var sync:Task<Void,Never>?
+    private let live = LiveSession()
+    private let nearby = NearbyReceiver()
+    @Published private(set) var receivingNearby = false
+    @Published private(set) var liveConnected = false
+    @Published private(set) var lastRoute:String?
+    private var nearbyKey:String?
     private var suspended = false
     private var sessionObservers:[NSObjectProtocol] = []
     private var browsers: Set<String> = [
@@ -48,14 +54,21 @@ private struct MacApp: Identifiable {
             status = "Connecting…"
             if let cache = UserDefaults.standard.data(forKey: "lastSession") { session = try? JSONDecoder().decode(CompanionState.self, from: cache) }
         }
+        nearby.onReady = { [weak self] ready in self?.receivingNearby = ready }
+        nearby.apply = { [weak self] state in
+            guard let self, self.paired, !self.suspended, state.supersedes(self.session) else { return false }
+            self.accept(state,route:"Nearby")
+            return true
+        }
         indexApps()
         let center = NSWorkspace.shared.notificationCenter
         wake = center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.paired else { return }
                 self.filter.update([])
+                self.nearby.stop()
                 self.enforce()
-                await self.poll()
+                if !self.suspended { self.startSync(immediate:true) }
             }
         }
         for event in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
@@ -64,25 +77,55 @@ private struct MacApp: Identifiable {
                     guard let self else { return }
                     self.suspended = event == NSWorkspace.sessionDidResignActiveNotification
                     self.enforce()
-                    if !self.suspended { await self.poll() }
+                    if self.suspended { self.stopSync() }
+                    else { self.startSync(immediate:true) }
                 }
             })
         }
         if paired { startSync(immediate:true); enforce() }
     }
 
-    private func startSync(immediate:Bool) {
+    private func stopSync() {
         sync?.cancel()
+        sync = nil
+        live.stop()
+        liveConnected = false
+        nearby.stop()
+    }
+
+    private func startSync(immediate:Bool) {
+        guard let key = token else { return }
+        sync?.cancel()
+        nearby.configure(nearbyKey)
+        let origin = Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""
+        live.start(origin:origin,token:key) { [weak self] change in
+            guard let self, self.token == key, !self.suspended else { return }
+            self.liveConnected = true
+            if let change {
+                self.accept(change,route:"Cloud")
+            } else {
+                Task { await self.poll() }
+            }
+        }
+        // HTTP also recovers missed pushes, permission changes, and unlinks.
+        // This watchdog never scans the browser tree.
         sync = Task(priority:.utility) { [weak self] in
             if immediate { await self?.poll() }
-            var interval = 18
+            var elapsed = 0
             while !Task.isCancelled {
-                do { try await Task.sleep(for:.seconds(interval),tolerance:.seconds(1)) }
+                do { try await Task.sleep(for:.seconds(15),tolerance:.seconds(1)) }
                 catch { return }
-                guard let self, self.paired else { return }
-                if self.suspended { continue }
-                await self.poll()
-                interval = self.status == "Connected" ? 18 : min(interval*2,90)
+                guard let self, self.token == key, !self.suspended else { return }
+                if self.liveConnected != self.live.connected { self.liveConnected = self.live.connected }
+                elapsed += 15
+                if self.active {
+                    self.shield.refreshTrust()
+                    if !self.filter.filtering { self.filter.update(self.rules.effectiveDomains) }
+                }
+                if !self.live.connected || elapsed >= 180 {
+                    await self.poll()
+                    elapsed = 0
+                }
             }
         }
     }
@@ -116,12 +159,12 @@ private struct MacApp: Identifiable {
         do {
             let dir = location.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let reply = try await CompanionTransport.call("claim", token:key, body:.init(code:code))
+            let reply = try await CompanionTransport.call("claim", token:key, body:.init(code:code,nearby:true))
             try Data(key.utf8).write(to:location, options:.atomic)
             try FileManager.default.setAttributes([.posixPermissions:0o600], ofItemAtPath:location.path)
             token = key
             paired = true
-            accept(reply)
+            receiveSnapshot(reply)
             startSync(immediate:false)
         } catch { status = error.localizedDescription }
     }
@@ -131,8 +174,9 @@ private struct MacApp: Identifiable {
         _ = try? await CompanionTransport.call("unpair", token:key)
     }
     private func clear() {
-        sync?.cancel()
-        sync = nil
+        stopSync()
+        nearbyKey = nil
+        lastRoute = nil
         token = nil
         paired = false
         blocked = nil
@@ -142,8 +186,18 @@ private struct MacApp: Identifiable {
         UserDefaults.standard.removeObject(forKey:"lastSession")
         try? FileManager.default.removeItem(at:location)
     }
-    private func accept(_ data: CompanionState) {
+    private func receiveSnapshot(_ reply:CompanionState) {
+        var data = reply
+        nearbyKey = data.nearbyKey
+        data.nearbyKey = nil
+        if !suspended { nearby.configure(nearbyKey) }
+        accept(data,route:"Cloud")
+    }
+
+    private func accept(_ data: CompanionState,route:String) {
         if status != "Connected" { status = "Connected" }
+        guard data.supersedes(session) else { return }
+        lastRoute = route
         if session?.version != data.version || session?.started != data.started || session?.mode != data.mode || session == nil {
             let wasActive = active
             session = data
@@ -155,18 +209,23 @@ private struct MacApp: Identifiable {
             filter.update(rules.effectiveDomains)
         }
     }
+    private var pollAgain = false
     func poll() async {
-        guard let key = token, !checking else { return }
+        guard let key = token, !suspended else { return }
+        if checking { pollAgain = true; return }
         checking = true
-        defer { checking = false }
+        defer {
+            checking = false
+            if pollAgain { pollAgain = false; Task { await self.poll() } }
+        }
         // Approval can change in Settings while Block stays in the background.
         // Reuse the normal sync cycle, including manual refresh, while waiting.
         if filter.status == .requiresApproval { filter.refresh() }
         if active { shield.refreshTrust() }
         do {
-            let data = try await CompanionTransport.call("state", token:key)
+            let data = try await CompanionTransport.call("state", token:key,body:.init(nearby:true))
             guard key == token else { return }
-            accept(data)
+            receiveSnapshot(data)
         } catch let error as CompanionTransport.Issue where error.status == 401 {
             if key == token { clear() }
         } catch {
@@ -224,6 +283,11 @@ private struct Bar: View {
     @Environment(\.openWindow) var openWindow
     var body: some View {
         Text(state.active ? state.session?.mode ?? "Focusing" : state.status)
+        if state.paired {
+            Text(state.receivingNearby ? "Nearby receiver ready" : "Nearby unavailable")
+            Text(state.liveConnected ? "Cloud updates live" : "Cloud updates reconnecting")
+            if let route = state.lastRoute { Text("Last update · " + route) }
+        }
         Button("Show Block") { openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true) }
         if state.paired {
             Button("Sync now") { Task { await state.poll() } }
@@ -249,7 +313,7 @@ private struct MainScreen: View {
                     Text("Block").font(heading)
                     HStack(spacing:6) {
                         Circle().fill(state.paired && state.status == "Connected" ? mint : .secondary).frame(width:7,height:7)
-                        Text(state.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        Text(state.status == "Connected" && state.liveConnected ? "Connected · Live" : state.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
                 Spacer()

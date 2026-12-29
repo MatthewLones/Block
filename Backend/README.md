@@ -1,4 +1,4 @@
-# Block Friends and Mac sync and Mac sync
+# Block Friends and Mac sync
 
 Deploy a dedicated Cloudflare Worker and D1 database. The app works offline without Friends. The public project leaves the server URL blank so forks never send data to another deployment.
 
@@ -16,9 +16,22 @@ Before opening registration to the public, review service limits, orphaned profi
 
 ## Session relay
 
-For an existing deployment apply the additive `schema.sql` first, then deploy both modules with the hourly trigger from the example. Rebuild the iPhone and Mac apps with the same service origin. The public configuration is intentionally blank. Keep Wrangler credentials and D1 configuration private.
+For an existing installation, retain the original D1 database and rate limit namespace. Include the SESSIONS Durable Object binding and its SQLite migration from the example. Deploy worker.mjs, companion.mjs and live.mjs together with Wrangler. This upgrade makes no changes to existing tables. Never deploy the example database ID. The previous phone and Mac clients continue to use the original POST endpoints.
 
-The phone requests a five-minute offer. A successful claim consumes it and replaces any previous Mac. The phone publishes the current mode, start time and revision. Older updates are ignored. The Mac reads the latest state about every 18 seconds while running. Both devices can unlink. The relay stores credential digests, connection status and current session metadata separately from Friends. It receives no app or website rules. The hourly job removes expired unused offers and links after 90 days without a phone update. Budget roughly 4,800 polls per continuously running Mac per day plus phone updates. Check deployment quotas before scaling.
+The phone gets a five-minute pairing offer. Claiming it replaces any previous Mac. A linked device can request its shared nearby key over authenticated HTTPS. The two device credentials determine that pair's key, so switching either endpoint rotates it. Neither credential digest is returned. Mac keeps the key in memory, and iPhone keeps it with its existing protected link. The Bonjour service uses an opaque pair-specific name. A nearby observer may recognize repeated advertisements. Local packets use CryptoKit AES-GCM with separate message and acknowledgment contexts, a short freshness window and monotonically increasing session revisions.
+
+When the Mac acknowledges a new session, the phone normally skips publishing it to D1. The cloud copy can therefore lag the actual state. A newer Mac revision takes priority over an older cloud read. Revalidation, pairing and failed local attempts use the relay. The Mac refreshes the current state on connect, reconnect, wake and manual sync. A hibernating WebSocket carries remote changes from the phone without per-second polling. Normal reconciliation runs every three minutes, roughly 480 reads per day for a continuously connected Mac plus reconnects and manual checks. When disconnected the app retries the live socket with backoff and checks HTTP every 15 seconds. Unlink and replacement trigger fresh authorization checks. Offline devices learn about unlinking once they reconnect.
+
+Run `node live-test.cjs https://your-worker.your-subdomain.workers.dev` with Node 22+ and the ws package against a deployment you own. It uses disposable pairs. The native tests compile with Swift 5 language mode on macOS. From the app project root use the following commands.
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Mac/LiveSession.swift Tests/LiveSync.swift -o /tmp/BlockLocalTest
+/tmp/BlockLocalTest
+xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Mac/LiveSession.swift Tests/Relay.swift -o /tmp/BlockRelayTest
+/tmp/BlockRelayTest https://your-worker.your-subdomain.workers.dev
+```
+
+The local tests run two endpoints on the same Mac. They cannot measure NFC detection, Wi-Fi between two devices, or the time taken for a browser to draw a cover.
 
 ## Messages recovery
 

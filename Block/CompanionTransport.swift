@@ -9,6 +9,13 @@ struct CompanionState: Codable {
     var linked: Bool?
     var ok: Bool?
     var error: String?
+    var nearby: Bool?
+    var nearbyKey: String?
+
+    func supersedes(_ other: CompanionState?) -> Bool {
+        guard let version else { return false }
+        return version > (other?.version ?? -1)
+    }
 }
 
 enum CompanionTransport {

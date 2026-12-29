@@ -12,10 +12,18 @@ On iPhone choose **Settings → Connect Mac → Get pairing code** between sessi
 
 1. Under **Mac apps**, pick any desktop apps to pause. Leave Zen and other browsers unchecked and **Pause entire browsers** off to keep browsing. The companion reacts when a selected app comes forward.
 2. Under **Websites**, add Instagram, X or YouTube with the shortcuts or enter a domain. Select **Enable filter** and approve the signed helper in **System Settings → General → Login Items & Extensions**. This needs a Mac administrator. Keep Block running in the menu bar.
-3. Scan a sticker or paper on iPhone. Give the Mac about 20 seconds online. Test a new request to a selected site and an unrelated site in Zen, Safari and Chrome. A blocked site should fail to load while the browser stays open. The iPhone displays the Block shield.
+3. Scan a sticker or paper on iPhone. Watch for the mode on Mac. **Connected · Live** indicates an open cloud channel. Test a new request to a selected site and an unrelated site in Zen, Safari and Chrome. A blocked site should fail to load while the browser stays open. The iPhone displays the Block shield.
 4. Scan again. If necessary reopen Block on iPhone and choose **Sync now** on Mac. While disconnected a running companion keeps its last state. Quitting or unlinking the Mac ends its local restrictions. Disable the helper in Websites between sessions before removing the app.
 
-The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. DNS filtering by itself needs no Accessibility permission or browser history access. The companion polls about every 18 seconds while paired, retries more slowly offline and refreshes on wake.
+The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. DNS filtering by itself needs no Accessibility permission or browser history access. The companion listens for updates while paired and refreshes on wake.
+
+### Nearby and remote delivery
+
+Keep Block running on Mac and allow Local Network on both devices for nearby sync. Existing pairs get a shared key from an authenticated cloud sync after upgrading. Each phone update tries an encrypted message addressed to just that Mac using Bonjour with peer-to-peer Wi-Fi enabled. A successful local acknowledgment normally avoids a cloud write. If the receiver is unavailable or permission is denied, the phone falls back to Cloudflare after about 450 ms or sooner on error.
+
+Open the Mac menu bar icon to check receiver status, the live connection and the last accepted route. **Nearby** is the direct path. **Cloud** covers both pushed sessions and recovery reads. The connection works independently of which browser you use. The website shield requires separate browser permission.
+
+A paired Mac needs a cloud connection to initialize its receiver on launch. The iPhone revalidates the link periodically. Direct updates can continue through a brief outage once both devices have a key. Keep the phone app open long enough to finish the scan. Network conditions, first-use privacy prompts and sleep can delay delivery.
 
 ### Native tab shield
 
@@ -25,7 +33,7 @@ Pick **Test shield → Zen** between focus sessions to open example.org for a 25
 
 During focus, the shield checks the front browser's visible page through macOS Accessibility. It needs the browser to expose a readable web area and page address. The address is matched locally without saving it. The shield covers the page and consumes clicks. It leaves browser navigation available. Keyboard shortcuts, background playback, picture-in-picture, other windows and split views may still expose content. A page can also change itself or be discarded by the browser. The shield does not close, reload or snapshot tabs, inspect page text or send global media keys.
 
-There is no browser polling outside focus or a requested preview. During a session the companion listens for browser activation, coalesces changes and checks for missed updates every 1.5 seconds only while a supported browser is frontmost. Mac sync still uses its separate 18-second schedule.
+There is no browser polling outside focus or a requested preview. During a session the companion listens for browser activation, coalesces changes and checks for missed updates every 1.5 seconds only while a supported browser is frontmost. The shield checks the front browser immediately when a focus change arrives.
 
 For in-page media controls there is a separate [experimental Zen add-on](Browser/README.md). It is optional and requires explicit installation. No extension or browser helper is installed by the Mac build.
 

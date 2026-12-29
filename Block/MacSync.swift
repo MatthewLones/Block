@@ -6,6 +6,8 @@ import SwiftUI
     private struct Link: Codable {
         var key: String
         var revision: Int
+        var nearbyKey: String?
+        var verifiedAt: Date?
     }
     private var link: Link?
     var enabled: Bool { link != nil }
@@ -39,7 +41,7 @@ import SwiftUI
         } catch { message = error.localizedDescription }
     }
 
-    func publish(_ model: Model) async {
+    func publish(_ model: Model, transition: Bool = false) async {
         guard var current = link else { return }
         current.revision += 1
         do {
@@ -47,9 +49,28 @@ import SwiftUI
             let state = CompanionState(mode: model.active ? model.data.mode : nil,
                                        started: model.data.started.map { Int($0.timeIntervalSince1970) },
                                        version: current.revision)
-            let reply = try await CompanionTransport.call("publish", token: current.key, body: state)
+            // The first authenticated sync provisions the pair. Revalidate at
+            // least every 12 hours and whenever a pairing offer is outstanding.
+            if !busy, offer == nil,
+               (transition || Date().timeIntervalSince(current.verifiedAt ?? .distantPast) < 43200),
+               let key = NearbyWire.key(current.nearbyKey) {
+                let delivered = await NearbySend.send(state,key:key)
+                guard link?.revision == current.revision else { return }
+                if delivered && Date().timeIntervalSince(current.verifiedAt ?? .distantPast) < 43200 {
+                    linked = true
+                    message = nil
+                    lastSent = Date()
+                    return
+                }
+            }
+            var remote = state
+            remote.nearby = true
+            let reply = try await CompanionTransport.call("publish", token: current.key, body: remote)
             guard link?.revision == current.revision else { return }
             linked = reply.linked == true
+            current.nearbyKey = linked && reply.code == nil ? reply.nearbyKey : nil
+            current.verifiedAt = linked ? Date() : nil
+            try write(current)
             if linked && reply.code == nil { offer = nil; expires = nil }
             if let deadline = expires, deadline <= Date() { offer = nil; expires = nil }
             lastSent = Date()
@@ -58,6 +79,9 @@ import SwiftUI
             guard link?.revision == current.revision, !Task.isCancelled else { return }
             if (error as? CompanionTransport.Issue)?.status == 401 {
                 linked = false
+                current.nearbyKey = nil
+                current.verifiedAt = nil
+                try? write(current)
                 message = "Pair your Mac again."
             } else { message = "Mac sync paused. Check your connection." }
         }
@@ -108,9 +132,9 @@ struct MacPanel: View {
                         Text("Enter this code in Block for Mac. Pairing another Mac replaces the previous one.")
                     } else if sync.linked {
                         Text("Mac connected").font(Style.heading(32))
-                        Text("Keep Block running on your Mac. Your iPhone controls the session. Choose Mac apps and websites there.")
+                        Text("Allow Local Network on both devices for nearby sync. Block uses Cloudflare when your Mac is out of reach.")
                     } else {
-                        Text("Pair a Mac to follow your sessions. Only the mode name, start time and sync status go to Cloudflare. Your lists stay on each device.")
+                        Text("Sync directly nearby or through Cloudflare when away. App and website lists stay on each device.")
                     }
                     if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
                     if !model.active {
