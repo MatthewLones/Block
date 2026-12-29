@@ -2,7 +2,7 @@ import SwiftUI
 import FamilyControls
 
 @main
-struct BlockApp: App {
+struct PuckApp: App {
     @State private var model = Model()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
@@ -60,7 +60,7 @@ struct Root: View {
                     SettingsScreen().tag(Page.settings)
                 }.tabViewStyle(.page(indexDisplayMode: .never))
                     .animation(reduced ? nil : .smooth(duration: 0.225), value: model.page)
-                BlockBar(selected: $model.page).padding(.vertical, 8)
+                PuckBar(selected: $model.page).padding(.vertical, 8)
             } else {
                 Setup(step: model.step).id(model.step)
             }
@@ -79,22 +79,22 @@ struct Root: View {
         .sheet(isPresented: $model.profile) { ProfileView().sheetStyle() }
         .sheet(isPresented: $model.picking) { PickerSheet().sheetStyle() }
         .sheet(isPresented: $model.showHelp) { Help().sheetStyle() }
-        .alert("Block", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("Puck", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
-        .alert("End without your Block?", isPresented: $model.confirmUnlock) {
+        .alert("End without your Puck?", isPresented: $model.confirmUnlock) {
             Button("Keep blocking", role: .cancel) {}
             Button("Unblock now", role: .destructive) { model.end(emergency: true) }
         } message: { Text("This ends the session immediately. Your key will stay paired.") }
-        .alert("Replace your Block?", isPresented: $model.confirmReplace) {
+        .alert("Replace your Puck?", isPresented: $model.confirmReplace) {
             Button("Cancel", role: .cancel) {}
             Button("Scan new sticker") { model.read(.replace) }
         } message: { Text("The old sticker will stop working with this iPhone only after the new one scans successfully.") }
         .alert("Remove your spare?", isPresented: $model.confirmRemoveSpare) {
             Button("Cancel", role: .cancel) {}
             Button("Remove spare", role: .destructive) { model.removeSpare() }
-        } message: { Text("Your main Block will stay paired.") }
-        .alert("Delete Block data?", isPresented: $model.confirmDelete) {
+        } message: { Text("Your main Puck will stay paired.") }
+        .alert("Delete Puck data?", isPresented: $model.confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete data", role: .destructive) {
                 haptics = true
@@ -121,18 +121,18 @@ struct Setup: View {
 
     private var title: String {
         switch step {
-        case .welcome: "Meet Block."
+        case .welcome: "Meet Puck."
         case .permission: "Screen Time"
         case .apps: "Pick your apps"
-        default: "Pair your Block"
+        default: "Pair your Puck"
         }
     }
     private var copy: String {
         switch step {
         case .welcome: "Scan a sticker or a printed code to pause distracting apps. Leave it somewhere you’ll have to walk back to."
-        case .permission: "Allow Block to pause the apps you choose on this iPhone. Your choices stay private."
+        case .permission: "Allow Puck to pause the apps you choose on this iPhone. Your choices stay private."
         case .apps: "Start with one app you often open out of habit. You can change your list between sessions."
-        default: "Scan an NFC sticker or print a paper Block to use instead."
+        default: "Scan an NFC sticker or print a paper Puck to use instead."
         }
     }
     private var symbol: String? {
@@ -159,10 +159,10 @@ struct Setup: View {
                         Button { model.showHelp = true } label: {
                             Image(systemName: "questionmark").font(.headline)
                                 .frame(width: 44, height: 44).charcoalButton()
-                        }.buttonStyle(BlockPress()).accessibilityLabel("Help")
+                        }.buttonStyle(PuckPress()).accessibilityLabel("Help")
                     }.padding(.top, 10)
                     Spacer(minLength: 8)
-                    BlockFace(size: min(geo.size.width - 40, geo.size.height * 0.425, 340), symbol: symbol)
+                    PuckFace(size: min(geo.size.width - 40, geo.size.height * 0.425, 340), symbol: symbol)
                     Spacer(minLength: 22)
                     VStack(alignment: .leading, spacing: 12) {
                         Text(title).font(Style.heading(48)).tracking(-1.4).accessibilityAddTraits(.isHeader)
@@ -185,7 +185,7 @@ struct Setup: View {
                         case .apps: Action("Choose apps", "square.grid.2x2") { model.picking = true }
                         default:
                             Action("Scan to pair", "wave.3.right") { model.read(.pair) }
-                            Action("Print a paper Block", "printer", light: false) { model.printing = true }.padding(.top,10)
+                            Action("Print a paper Puck", "printer", light: false) { model.printing = true }.padding(.top,10)
                             Button("Change app selection") { model.picking = true }
                                 .buttonStyle(.plain).frame(minHeight: 48)
                         }
@@ -207,10 +207,10 @@ struct Home: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
-                    Heading("Block")
+                    Heading("Puck")
                     Spacer(minLength: 6)
                     Button { model.replayTurn() } label: {
-                        BlockFace(start: model.data.started, home: true,
+                        PuckFace(start: model.data.started, home: true,
                                   size: min(geo.size.width - 48, 306, geo.size.height * 0.4))
                             .contentShape(Circle())
                     }
@@ -233,7 +233,7 @@ struct Home: View {
                         if model.data.block != nil && model.data.paper != nil {
                             Button { model.scanningPaper = true } label: {
                                 Image(systemName:"qrcode.viewfinder").font(.title2).frame(width:56,height:56).charcoalButton()
-                            }.buttonStyle(BlockPress()).accessibilityLabel("Scan paper")
+                            }.buttonStyle(PuckPress()).accessibilityLabel("Scan paper")
                         }
                     }.disabled(model.scan != nil)
 

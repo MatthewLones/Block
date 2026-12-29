@@ -69,7 +69,7 @@ struct ProfileButton: View {
     var body: some View {
         Button { model.profile = true } label: {
             Avatar(name: name, size: 44, photo: LocalProfile.shared.photo).charcoalButton()
-        }.buttonStyle(BlockPress()).accessibilityLabel("Profile")
+        }.buttonStyle(PuckPress()).accessibilityLabel("Profile")
     }
 }
 
@@ -131,7 +131,7 @@ struct ProfileView: View {
                             .overlay(alignment: .topTrailing) {
                                 Image(systemName: "pencil").frame(width: 42, height: 42).charcoalButton()
                             }.contentShape(Rectangle())
-                    }.buttonStyle(BlockPress()).accessibilityLabel("Edit profile")
+                    }.buttonStyle(PuckPress()).accessibilityLabel("Edit profile")
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Friends").font(Style.heading(29))
                         ForEach(store.people) { person in
@@ -187,7 +187,7 @@ struct ProfileView: View {
                     Image(systemName: "xmark").frame(width: 44,height: 44).charcoalButton()
                 }.accessibilityLabel(person.status == "received" ? "Decline" : "Cancel request")
             }
-        }.buttonStyle(BlockPress()).disabled(store.busy).padding(.vertical, 5)
+        }.buttonStyle(PuckPress()).disabled(store.busy).padding(.vertical, 5)
             .contentShape(Rectangle())
             .onTapGesture { if person.status == "friend" { selected = person } }
             .accessibilityAddTraits(person.status == "friend" ? .isButton : [])
@@ -247,17 +247,17 @@ private struct AddFriend: View {
                                 Spacer()
                                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             }.foregroundStyle(Style.mint).padding(.horizontal, 18).frame(height: 58).charcoalButton(radius: 19)
-                        }.buttonStyle(BlockPress()).accessibilityLabel("Copy " + mine)
+                        }.buttonStyle(PuckPress()).accessibilityLabel("Copy " + mine)
                         Divider().padding(.vertical, 6)
                         Text("Friend’s code").font(.subheadline).foregroundStyle(.secondary)
-                        BlockField(placeholder: "Enter code", value: $code)
+                        PuckField(placeholder: "Enter code", value: $code)
                             .textInputAutocapitalization(.characters).keyboardType(.asciiCapable)
                             .onChange(of: code) { _, text in code = String(text.uppercased().filter { "0123456789ABCDEF".contains($0) }.prefix(10)) }
                         Action("Send request", "paperplane.fill") {
                             Task { if await store.change("request", code: code) { dismiss() } }
                         }.disabled(store.busy || code.count != 10 || code == mine)
                     } else {
-                        BlockField(placeholder: "Your name", value: $name)
+                        PuckField(placeholder: "Your name", value: $name)
                         Text("Requests show your name. Friends you accept see your photo and streak. Your account is tied to this iPhone.")
                             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Action("Get my code", "person.crop.circle") {

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>PauseTabs</string>
-<key>CFBundleName</key><string>Pause Tabs</string>
+<key>CFBundleName</key><string>Puck — Pause tabs</string>
 <key>CFBundleIdentifier</key><string>app.blockfocus.companion.safari</string>
 <key>CFBundlePackageType</key><string>XPC!</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

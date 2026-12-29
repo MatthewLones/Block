@@ -24,7 +24,7 @@ struct HourDial: View {
     }
 }
 
-struct BlockFace: View {
+struct PuckFace: View {
     var start: Date? = nil
     var home = false
     var size: CGFloat
@@ -70,10 +70,10 @@ struct BlockFace: View {
                 Group {
                     if let motionStart, !reduced {
                         TimelineView(.animation) { tick in
-                            TurningBlock(locked: active, progress: tick.date.timeIntervalSince(motionStart) / duration)
+                            TurningPuck(locked: active, progress: tick.date.timeIntervalSince(motionStart) / duration)
                         }
                     } else {
-                        TurningBlock(locked: active, progress: 1)
+                        TurningPuck(locked: active, progress: 1)
                     }
                 }
                     .frame(width: 208, height: 208)
@@ -108,7 +108,7 @@ struct BlockFace: View {
 
 /// Orthographic projection. Both halves roll about the horizontal axis
 /// through their centres. The inset and the base travel with each solid.
-private struct TurningBlock: View {
+private struct TurningPuck: View {
     let locked: Bool
     let progress: Double
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Block \u2014 Pause tabs",
-  "version": "0.3.0",
-  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires the companion app for Mac.",
+  "name": "Puck \u2014 Pause tabs",
+  "version": "0.4.0",
+  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires Puck for Mac.",
   "browser_specific_settings": {
     "gecko": {
       "id": "tabs@blockfocus.app",
@@ -51,7 +51,7 @@
   ],
   "browser_action": {
     "default_icon": "icon.png",
-    "default_title": "Block \u00b7 Connecting",
+    "default_title": "Puck \u00b7 Connecting",
     "default_popup": "panel.html"
   }
 }

@@ -15,9 +15,9 @@ struct FamilyActivitySelection: Codable {
 }
 struct CategoryGroup: Codable { let id: Int }
 SWIFT
-  sed -n '/^struct Session:/,/^enum Scan:/{ /^enum Scan:/!p; }' Block/Model.swift
+  sed -n '/^struct Session:/,/^enum Scan:/{ /^enum Scan:/!p; }' Puck/Model.swift
   cat <<'SWIFT'
-var legacy = BlockData()
+var legacy = PuckData()
 legacy.block = Data([1,2])
 legacy.spare = Data([3,4])
 legacy.welcomed = true
@@ -26,7 +26,7 @@ legacy.groups = [CategoryGroup(id: 2)]
 legacy.history = [Session(start: Date(timeIntervalSince1970: 100), end: Date(timeIntervalSince1970: 200), emergency: false)]
 let old = try JSONEncoder().encode(legacy)
 precondition(!String(decoding: old, as: UTF8.self).contains("modeName"))
-var data = try JSONDecoder().decode(BlockData.self, from: old)
+var data = try JSONDecoder().decode(PuckData.self, from: old)
 precondition(data.mode == "Home" && data.modeNames == ["Home"])
 precondition(!data.permits("home") && data.permits("Home", renaming: true))
 precondition(!data.permits("") && !data.permits(String(repeating: "x", count: 25)))
@@ -37,7 +37,7 @@ data.groups = []
 data.beginMode("Play")
 data.selection = FamilyActivitySelection(includeEntireCategory: true, categoryTokens: [6])
 data.groups = [CategoryGroup(id: 6)]
-data = try JSONDecoder().decode(BlockData.self, from: JSONEncoder().encode(data))
+data = try JSONDecoder().decode(PuckData.self, from: JSONEncoder().encode(data))
 precondition(data.modeNames == ["Home","Play","Work"] && data.mode == "Play")
 data.started = Date()
 precondition(!data.activate("Home") && !data.activate("Work", discardingCurrent: true))

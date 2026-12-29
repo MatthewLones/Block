@@ -203,7 +203,7 @@ struct ShareBadge: Identifiable {
     var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Block").font(.system(size: 22, weight: .semibold, design: .serif))
+                Text("Puck").font(.system(size: 22, weight: .semibold, design: .serif))
                 Spacer()
                 Text(date.formatted(.dateTime.month(.abbreviated).day().year())).font(.subheadline)
             }
@@ -232,7 +232,7 @@ struct BadgeSheet: View {
         VStack(spacing: 22) {
             badge.card.clipShape(RoundedRectangle(cornerRadius: 28))
             if let rendered {
-                ShareLink(item: rendered, preview: SharePreview("Block", image: rendered)) {
+                ShareLink(item: rendered, preview: SharePreview("Puck", image: rendered)) {
                     Label("Share badge", systemImage: "square.and.arrow.up")
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 54)
                         .foregroundStyle(.black).background(.white, in: Capsule())

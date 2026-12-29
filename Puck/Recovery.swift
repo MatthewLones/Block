@@ -54,7 +54,7 @@ struct AccountabilityPanel: View {
             PanelHeader(title:"Accountability") { dismiss() }
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    Text("Choose up to 10 people who agree to receive a selfie if you need an emergency unlock. They don’t need Block.")
+                    Text("Choose up to 10 people who agree to receive a selfie if you need an emergency unlock. They don’t need Puck.")
                         .foregroundStyle(.secondary)
                     ForEach(selected) { contact in
                         HStack {
@@ -126,7 +126,7 @@ struct RecoveryPanel: View {
 
     var body: some View {
         VStack(spacing:18) {
-            PanelHeader(title:"Lost your Block?") { dismiss() }
+            PanelHeader(title:"Lost your Puck?") { dismiss() }
             ScrollView {
                 VStack(spacing:18) {
                     if let photo, let image = UIImage(data:photo) {
@@ -200,8 +200,8 @@ struct RecoveryPanel: View {
         guard model.active, messagesReady(), !contacts.isEmpty else { return }
         let controller = MFMessageComposeViewController()
         controller.recipients = contacts.map(\.phone)
-        controller.body = "I’m using an emergency unlock to end my Block session. Thanks for keeping me accountable."
-        guard controller.addAttachmentData(image, typeIdentifier:"public.jpeg", filename:"Block.jpg") else {
+        controller.body = "I’m using an emergency unlock to end my Puck session. Thanks for keeping me accountable."
+        guard controller.addAttachmentData(image, typeIdentifier:"public.jpeg", filename:"Puck.jpg") else {
             problem = "Couldn’t attach the photo. Try taking another."
             return
         }

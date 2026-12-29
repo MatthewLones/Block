@@ -1,6 +1,12 @@
-# Block browser companion
+# Puck browser companion
 
-The Mac app sends changes to each connected browser. A page on a selected site gets a modal inside the page and its playing audio and video pause. Other tabs, the address bar and the browser sidebar stay available. Block never navigates, reloads, discards or closes a tab. Unlocking asks the same media to resume only if it was playing when focus began and still has the same source. A browser may require a click to play.
+The Mac app sends changes to each connected browser. A page on a selected site gets a modal inside the page and its playing audio and video pause. Other tabs, the address bar and the browser sidebar stay available. Puck never navigates, reloads, discards or closes a tab. Unlocking asks the same media to resume only if it was playing when focus began and still has the same source. A browser may require a click to play.
+
+[Privacy](Privacy.md) · [Report an issue](https://github.com/MatthewLones/Puck/issues)
+
+## Upgrading from Block
+
+Puck keeps the original browser connector name and Firefox add-on ID. After moving the new Mac app into Applications, open Browsers and connect each browser again so the local connector points to the new app. Keep your pairing and existing paper key.
 
 ## Upgrading from the old DNS build
 
@@ -26,7 +32,7 @@ Ordinary HTML audio and video are supported. The extension does not freeze site 
 
 ## Disconnect
 
-Remove the extension in each browser profile. To uninstall the Mac app, disable **Open at login**, disconnect from the phone and quit Block. The registration file is `app.blockfocus.tabs.json` under `~/Library/Application Support/<browser>/NativeMessagingHosts/`. Remove only the Block file pointing at the removed app. Zen and Firefox share the Mozilla folder. Other browser folders are listed in [BrowserSetup.swift](../Mac/BrowserSetup.swift).
+Remove the extension in each browser profile. To uninstall the Mac app, disable **Open at login**, disconnect from the phone and quit Puck. The registration file is `app.blockfocus.tabs.json` under `~/Library/Application Support/<browser>/NativeMessagingHosts/`. Remove only the Puck file pointing at the removed app. Zen and Firefox share the Mozilla folder. Other browser folders are listed in [BrowserSetup.swift](../Mac/BrowserSetup.swift).
 
 ## Packaging and QA
 

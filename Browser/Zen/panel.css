@@ -1,6 +1,7 @@
 :root {color-scheme:dark;font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 body {background:#1b1d1f;color:#faf9f5;width:292px;margin:0;padding:22px}
 header {display:flex;align-items:center;gap:10px;font:28px Georgia,serif;letter-spacing:-1px}
+header img {border-radius:10px}
 main {margin:21px 0}
 h1 {font-size:16px;font-weight:600;color:#a4e8ce;margin:0 0 5px}
 p {margin:0;color:#c4c7cb}

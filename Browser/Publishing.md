@@ -1,6 +1,6 @@
 # Browser release runbook
 
-These artifacts are for internal checks. A local archive has no store signature. Before uploading, confirm the product name, publisher identity, permanent identifiers and support URLs. Preserve identifiers used by existing installations unless there is a migration plan. Rebuild after any branding changes.
+These artifacts are for internal checks. A local archive has no store signature. Puck is free and open source. Confirm publisher identity, permanent identifiers and support URLs before uploading. Preserve identifiers used by existing installations unless there is a migration plan. Rebuild after any branding changes.
 
 ## Channels
 
@@ -27,16 +27,16 @@ sh Browser/store-packages.sh build/review
 node Tests/store-packages.cjs build/review
 web-ext lint --source-dir build/review/Mozilla.zip --warnings-as-errors
 (cd build/review && shasum -a 256 -c SHA256SUMS)
-BLOCK_SIGN_ID="Apple Development" BLOCK_SAFARI=1 zsh Mac/build.sh "$PWD/build/safari/Block for Mac.app"
-node Tests/safari.cjs "$PWD/build/safari/Block for Mac.app"
-codesign --verify --deep --strict "$PWD/build/safari/Block for Mac.app"
+BLOCK_SIGN_ID="Apple Development" BLOCK_SAFARI=1 zsh Mac/build.sh "$PWD/build/safari/Puck for Mac.app"
+node Tests/safari.cjs "$PWD/build/safari/Puck for Mac.app"
+codesign --verify --deep --strict "$PWD/build/safari/Puck for Mac.app"
 ```
 
 Chrome.zip and Edge.zip omit the development key. Mozilla.zip carries the Gecko identifier. Each ZIP contains the MIT notice. Never upload an app with a development signature as the public companion. The Safari build signs the extension inside the app and shares a team-prefixed container. Verify entitlement and profile compatibility with the distribution identity. Run the Mac distribution and notarization checks before inviting consumers.
 
 ## Store handoff
 
-1. Confirm the name across the iPhone, companion, extension, pause screen, privacy notice and project. Keep unpublished drafts private. Verify that the Gecko ID is appropriate for the publisher before first signing.
+1. Use **Puck — Pause tabs**. Keep the existing Gecko ID and native host name in sync with the companion. Keep unpublished drafts private.
 2. Prepare the [listing and permission explanations](Listing.md), [privacy page](Privacy.md), support contact, working Mac download, icon and real product screenshots. Chrome accepts a 1280 × 800 or 640 × 400 screenshot. Follow the [current listing guide](https://developer.chrome.com/docs/webstore/cws-dashboard-listing). Check each portal for regional business disclosures.
 3. After owner approval, create store drafts and record the IDs. The native host restricts connections to authorized extension IDs. Build the companion with FirefoxListing, ChromeListing, ChromeExtensionID, EdgeListing and EdgeExtensionID for approved URLs and IDs. Do not use example IDs or a Chrome ID for the Edge store. Test the reviewer build with matching identities before submitting. Connect again to refresh the host registration after switching from a development package.
 4. Test the signed package on a clean Mac user account. Install, approve site access, restart the browser, restart the Mac, check login, wake, reconnect after quitting the companion and uninstall. Check that no development switches or temporary setup steps remain. Use a staged rollout with manual publication where supported.

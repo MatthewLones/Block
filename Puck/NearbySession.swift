@@ -39,7 +39,7 @@ enum NearbyWire {
 
 // Each attempt owns one connection. Every completion runs on its serial queue.
 final class NearbySend: @unchecked Sendable {
-    private let queue = DispatchQueue(label:"Block direct send",qos:.userInitiated)
+    private let queue = DispatchQueue(label:"Puck direct send",qos:.userInitiated)
     private var completion:CheckedContinuation<Bool,Never>?
     private let connection:NWConnection
     private init(_ endpoint:NWEndpoint) {

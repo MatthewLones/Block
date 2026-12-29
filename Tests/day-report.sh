@@ -5,8 +5,8 @@ file=$(mktemp -d)
 trap 'rm -f "$file/main.swift"; rmdir "$file"' EXIT
 {
   echo 'import Foundation'
-  sed -n '/^struct Session:/,/^}/p' Block/Model.swift
-  cat Block/Days.swift
+  sed -n '/^struct Session:/,/^}/p' Puck/Model.swift
+  cat Puck/Days.swift
   cat <<'SWIFT'
 var calendar = Calendar(identifier: .gregorian)
 calendar.timeZone = TimeZone(identifier: "America/Toronto")!

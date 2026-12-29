@@ -1,4 +1,4 @@
-# Pause Tabs extension privacy
+# Puck — Pause tabs privacy
 
 The browser extension works with a local Mac companion. It receives a list of sites to pause. It matches each permitted page inside the browser and pauses or resumes ordinary audio and video on that page. In Chrome and Firefox the toolbar panel shows the local connection and focus status.
 
@@ -14,4 +14,4 @@ The separate phone and Mac apps can exchange session state directly or through t
 
 ## Your controls
 
-Remove the extension or change its site permissions in your browser. In Safari, turn it off in Settings → Extensions. A browser may need one reload after extension removal. For support use the [project issue tracker](https://github.com/MatthewLones/Block/issues). Issues are public. Keep private information, pairing codes and browsing details out of reports.
+Remove the extension or change its site permissions in your browser. In Safari, turn it off in Settings → Extensions. A browser may need one reload after extension removal. For support use the [project issue tracker](https://github.com/MatthewLones/Puck/issues). Issues are public. Keep private information, pairing codes and browsing details out of reports.

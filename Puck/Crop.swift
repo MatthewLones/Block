@@ -95,7 +95,7 @@ struct EditProfile: View {
                                 Label(photo == nil ? "Choose photo" : "Change photo", systemImage: "camera.fill")
                                     .foregroundStyle(Style.mint).frame(minHeight: 44)
                             }
-                        }.buttonStyle(BlockPress())
+                        }.buttonStyle(PuckPress())
                         if photo != nil {
                             Button("Remove") { photo = nil; item = nil; crop = Crop() }.foregroundStyle(.secondary)
                         }
@@ -104,7 +104,7 @@ struct EditProfile: View {
                     if let error { Text(error).font(.footnote).foregroundStyle(Style.mint) }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Display name").font(.subheadline).foregroundStyle(.secondary)
-                        BlockField(placeholder: "Your name", value: $name)
+                        PuckField(placeholder: "Your name", value: $name)
                     }
                     if store.enrolled {
                         if deleting {

@@ -10,6 +10,11 @@ for(const name of ["Mozilla","Chrome","Edge"]) {
   const src=require("../Browser/"+(name==="Mozilla"?"Zen":"Chromium")+"/manifest.json");
   delete src.key;
   assert.deepEqual(manifest,src);
+  assert.equal(manifest.name, "Puck — Pause tabs");
+  assert.equal((manifest.action ?? manifest.browser_action).default_title, "Puck · Connecting");
+  assert(read("panel.html").toString().includes('id="brand">Puck<'));
+  assert(read("pause.js").toString().includes("Paused by Puck"));
+  assert(manifest.description.includes("Puck for Mac"));
   assert(!manifest.key && !manifest.update_url);
   for(const f of files.filter(f=>f!=="manifest.json")) {
     const path=f==="LICENSE"?"../Browser/LICENSE":"../Browser/Zen/"+f;

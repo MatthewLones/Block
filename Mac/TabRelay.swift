@@ -54,7 +54,7 @@ import Darwin
                   (attrs[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
                   let permissions = attrs[.posixPermissions] as? NSNumber, permissions.intValue & 0o077 == 0,
                   openSocket() else { throw CocoaError(.fileWriteNoPermission) }
-        } catch { problem = "Can’t start the local browser connection. Quit and reopen Block." }
+        } catch { problem = "Can’t start the local browser connection. Quit and reopen Puck." }
     }
     private func openSocket() -> Bool {
         var address = sockaddr_un()

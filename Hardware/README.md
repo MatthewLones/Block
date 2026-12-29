@@ -1,8 +1,8 @@
-# Print a Block
+# Print a Puck
 
 ![Four enclosure heights](Heights.png)
 
-The shell has a rounded 51 × 51 mm footprint and a sloping shoulder. Start with **[18 mm](Block-51x18mm.stl)** for a desktop Block. Try [12 mm](Block-51x12mm.stl) for a pocket or [24 mm](Block-51x24mm.stl) and [30 mm](Block-51x30mm.stl) for a taller grip. Each STL contains a shell and a base.
+The shell has a rounded 51 × 51 mm footprint and a sloping shoulder. Start with **[18 mm](Puck-51x18mm.stl)** for a desktop Puck. Try [12 mm](Puck-51x12mm.stl) for a pocket or [24 mm](Puck-51x24mm.stl) and [30 mm](Puck-51x30mm.stl) for a taller grip. Each STL contains a shell and a base.
 
 For a custom height, download [Choose-height.html](Choose-height.html) and open the file locally. The slider covers 10–36 mm in 1 mm steps. Export both pieces, a top by itself or a replacement [base](Base.stl). The same base fits every height in this series. No network access is needed.
 

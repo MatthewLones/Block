@@ -30,7 +30,7 @@ enum PaperKey {
             UIImage(cgImage:qr).draw(in:rect)
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center
-            ("Block" as NSString).draw(in:CGRect(x:0,y:rect.maxY+76,width:1650,height:110),
+            ("Puck" as NSString).draw(in:CGRect(x:0,y:rect.maxY+76,width:1650,height:110),
                 withAttributes:[.font:UIFont.systemFont(ofSize:68,weight:.bold),.foregroundColor:UIColor.black,.paragraphStyle:paragraph])
             UIColor.lightGray.setStroke()
             UIBezierPath(roundedRect:rect.insetBy(dx:-86,dy:-84).union(CGRect(x:rect.minX,y:rect.maxY,width:side,height:220)),cornerRadius:48).stroke()
@@ -38,7 +38,7 @@ enum PaperKey {
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary:nil)
         info.outputType = .grayscale
-        info.jobName = "Block · paper key"
+        info.jobName = "Puck · paper key"
         controller.printInfo = info
         controller.showsNumberOfCopies = false
         controller.printingItem = page
@@ -60,17 +60,17 @@ struct PaperPanel: View {
     private var replacing: Bool { model.data.paper != nil }
     var body: some View {
         VStack(spacing: 18) {
-            PanelHeader(title: "Paper Block") { dismiss() }
+            PanelHeader(title: "Paper Puck") { dismiss() }
             ScrollView {
                 VStack(spacing: 20) {
                     Image(systemName: "printer.fill").font(.system(size: 54)).foregroundStyle(Style.mint).padding(.top, 18)
                     Text(replacing ? "Replace your print" : "Print once. Scan anytime.").font(Style.heading(30))
-                    Text("Scan the same paper to start and end sessions on this iPhone. Block can’t show the code again once you close the print sheet.")
+                    Text("Scan the same paper to start and end sessions on this iPhone. Puck can’t show the code again once you close the print sheet.")
                     Text("Keep the paper private. Screenshots, copies and saved print jobs work too.").font(.subheadline).foregroundStyle(.secondary)
                     if failed { Text("No new key was saved. Try printing again.").foregroundStyle(Style.mint) }
                 }.multilineTextAlignment(.center)
             }
-            Action(replacing ? "Replace and print" : "Print my Block", "printer") {
+            Action(replacing ? "Replace and print" : "Print my Puck", "printer") {
                 if replacing { confirm = true } else { printKey() }
             }.disabled(printing || model.active)
         }.padding(.horizontal,20).padding(.bottom,18).interactiveDismissDisabled(printing)
@@ -104,7 +104,7 @@ struct ScanPaper: View {
                 Scanner { value in
                     guard !handled else { return }
                     if model.usePaper(value) { handled = true; dismiss() }
-                    else { problem = "That code doesn’t match this Block." }
+                    else { problem = "That code doesn’t match this Puck." }
                 } failed: { ready = false; problem = "Camera unavailable." }.ignoresSafeArea()
             }
             VStack {
@@ -119,7 +119,7 @@ struct ScanPaper: View {
         .task {
             guard DataScannerViewController.isSupported,
                   await AVCaptureDevice.requestAccess(for:.video), DataScannerViewController.isAvailable else {
-                problem = "Allow camera access in Settings. If scanning is unavailable, use Lost your Block? in Settings."
+                problem = "Allow camera access in Settings. If scanning is unavailable, use Lost your Puck? in Settings."
                 return
             }
             ready = true

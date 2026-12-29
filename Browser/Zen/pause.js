@@ -19,7 +19,7 @@
     if (!locked || !document.documentElement) return;
     if (!dialog) {
       dialog = document.createElement("dialog");
-      dialog.setAttribute("aria-label","Paused by Block");
+      dialog.setAttribute("aria-label","Paused by Puck");
       dialog.addEventListener("cancel", e => e.preventDefault());
       dialog.addEventListener("close", () => { if (locked) cover(); });
       dialog.style.cssText = [
@@ -39,7 +39,7 @@
       }
       const heading = document.createElement("div");
       heading.style.cssText = "font:500 42px Georgia,serif;letter-spacing:-1.5px";
-      heading.textContent = "Paused by Block";
+      heading.textContent = "Paused by Puck";
       const sub = document.createElement("div");
       sub.style.cssText = "margin-top:12px;color:#a9b1af;font-size:15px";
       sub.textContent = "Your tab will be here when you’re done.";

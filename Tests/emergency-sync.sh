@@ -72,8 +72,8 @@ import SwiftUI
 }
 SWIFT
 # Compile the client without its iOS view. Keep the transport and sync logic intact.
-sed '/^struct MacPanel:/,$d; s/URL.applicationSupportDirectory.appending(path: "mac-session.json")/URL(fileURLWithPath: CommandLine.arguments[2])/; s/Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""/CommandLine.arguments[1]/' Block/MacSync.swift >"$tmp/Client.swift"
+sed '/^struct MacPanel:/,$d; s/URL.applicationSupportDirectory.appending(path: "mac-session.json")/URL(fileURLWithPath: CommandLine.arguments[2])/; s/Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""/CommandLine.arguments[1]/' Puck/MacSync.swift >"$tmp/Client.swift"
 grep -q 'private let location = URL(fileURLWithPath: CommandLine.arguments\[2\])' "$tmp/Client.swift"
-sed 's/Bundle.main.object(forInfoDictionaryKey: "FriendsService") as? String/CommandLine.arguments[1] as String?/' Block/CompanionTransport.swift >"$tmp/Transport.swift"
-xcrun swiftc -swift-version 5 -parse-as-library -j 1 Block/NearbySession.swift Block/LiveSession.swift "$tmp/"*.swift -o "$tmp/test"
+sed 's/Bundle.main.object(forInfoDictionaryKey: "FriendsService") as? String/CommandLine.arguments[1] as String?/' Puck/CompanionTransport.swift >"$tmp/Transport.swift"
+xcrun swiftc -swift-version 5 -parse-as-library -j 1 Puck/NearbySession.swift Puck/LiveSession.swift "$tmp/"*.swift -o "$tmp/test"
 "$tmp/test" "$1" "$tmp/link.json"

@@ -23,7 +23,7 @@ import SwiftUI
     private var watching:Date?
     private var lastCheck:Date?
 
-    // Listen only while Block is visible during a session. On resume, check
+    // Listen only while Puck is visible during a session. On resume, check
     // the durable request as well, in case iOS suspended the socket.
     func watch(_ model:Model, visible:Bool) {
         incoming.stop()
@@ -172,15 +172,15 @@ struct MacPanel: View {
                             Text(timerInterval: min(Date(),deadline)...deadline, countsDown: true)
                                 .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                         }.plate()
-                        Text("Enter this code in Block for Mac. Pairing another Mac replaces the previous one.")
+                        Text("Enter this code in Puck for Mac. Pairing another Mac replaces the previous one.")
                     } else if sync.linked {
                         Text("Mac connected").font(Style.heading(32))
-                        Text("Allow Local Network on both devices for nearby sync. Block uses Cloudflare when your Mac is out of reach.")
+                        Text("Allow Local Network on both devices for nearby sync. Puck uses Cloudflare when your Mac is out of reach.")
                     } else {
                         Text("Sync directly nearby or through Cloudflare when away. App and website lists stay on each device.")
                     }
                     if sync.enabled {
-                        Text("Your paired Mac can request an emergency unlock. If your iPhone is asleep, open Block to finish.")
+                        Text("Your paired Mac can request an emergency unlock. If your iPhone is asleep, open Puck to finish.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }

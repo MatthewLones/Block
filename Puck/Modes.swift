@@ -10,12 +10,12 @@ struct PanelHeader: View {
             Spacer()
             Button(action: close) {
                 Image(systemName: "xmark").font(.subheadline.bold()).frame(width: 42, height: 42).charcoalButton()
-            }.buttonStyle(BlockPress()).accessibilityLabel("Close")
+            }.buttonStyle(PuckPress()).accessibilityLabel("Close")
         }.padding(.top, 26).padding(.bottom, 8)
     }
 }
 
-struct BlockField: View {
+struct PuckField: View {
     let placeholder: String
     @Binding var value: String
     @FocusState private var focused: Bool
@@ -48,7 +48,7 @@ struct EmojiGrid: View {
                     Text(icon).font(.system(size: 25)).frame(maxWidth: .infinity, minHeight: 46)
                         .background(selected ? Style.mint.opacity(0.16) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 15))
                         .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? Style.mint : .clear))
-                }.buttonStyle(BlockPress()).accessibilityAddTraits(icon == chosen ? .isSelected : [])
+                }.buttonStyle(PuckPress()).accessibilityAddTraits(icon == chosen ? .isSelected : [])
             }
         }
     }
@@ -77,7 +77,7 @@ struct ModeButton: View {
                             .font(.caption.bold()).foregroundStyle(.secondary).padding(.trailing, 20)
                     }
                 }.charcoalButton()
-        }.buttonStyle(BlockPress()).disabled(!model.canEditModes && !(summary && model.active))
+        }.buttonStyle(PuckPress()).disabled(!model.canEditModes && !(summary && model.active))
             .accessibilityLabel("Focus mode, " + name)
             .accessibilityIdentifier("mode.menu")
     }
@@ -113,7 +113,7 @@ struct ModeSwitcher: View {
                                     .background(current ? Style.mint.opacity(0.1) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 21))
                                     .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(current ? Style.mint.opacity(0.55) : .clear))
                                 .contentShape(Rectangle())
-                            }.buttonStyle(BlockPress()).accessibilityLabel(mode)
+                            }.buttonStyle(PuckPress()).accessibilityLabel(mode)
                                 .accessibilityIdentifier("mode.choice." + mode)
                                 .accessibilityAddTraits(current ? .isSelected : [])
                         }
@@ -139,7 +139,7 @@ struct ModeSwitcher: View {
                                         Image(systemName: "trash").frame(width: 46, height: 46)
                                     }.foregroundStyle(.secondary).accessibilityLabel("Delete mode")
                                 }
-                            }.padding(.horizontal, 6).buttonStyle(BlockPress())
+                            }.padding(.horizontal, 6).buttonStyle(PuckPress())
                         }
                     }
                 }
@@ -173,7 +173,7 @@ struct ModeEditor: View {
                     VStack(alignment: .leading, spacing: 20) {
                         HStack(spacing: 12) {
                             Text(emoji).font(.title).frame(width: 58, height: 58).charcoalButton(radius: 19)
-                            BlockField(placeholder: "Mode name", value: $name)
+                            PuckField(placeholder: "Mode name", value: $name)
                         }
                         if !clean.isEmpty && !valid {
                             Text("That name is taken.").font(.footnote).foregroundStyle(Style.mint)
@@ -192,7 +192,7 @@ struct ModeEditor: View {
                                                 Text(item).font(.subheadline.weight(.semibold))
                                                 Spacer(minLength: 0)
                                             }.padding(.horizontal, 16).frame(minHeight: 47).charcoalButton(radius: 17)
-                                        }.buttonStyle(BlockPress()).accessibilityLabel(item)
+                                        }.buttonStyle(PuckPress()).accessibilityLabel(item)
                                     }
                                 }
                             }

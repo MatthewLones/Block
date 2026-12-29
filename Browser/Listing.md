@@ -1,14 +1,16 @@
-# Listing draft
+# Puck — Pause tabs
+
+[Project](https://github.com/MatthewLones/Puck) · [Support](https://github.com/MatthewLones/Puck/issues) · [Extension privacy](https://github.com/MatthewLones/Puck/blob/main/Browser/Privacy.md)
 
 **Short description**
 
-Pause YouTube, Instagram and X in place during focus sessions. Requires the companion app for Mac.
+Pause YouTube, Instagram and X in place during focus sessions. Requires Puck for Mac.
 
 **Description**
 
 Keep your tabs and step away from distractions. When you start a focus session, the extension pauses selected pages in your browser. You can still change tabs, use the address bar and work on other sites. End the session to return to your pages. Videos that were already playing can resume if the browser allows it.
 
-Requires the Mac companion. Try a 30-second test without an account, phone or NFC tag. For everyday sessions, pair an iPhone and scan your NFC sticker or printed QR code. Install the extension in each browser you want to use.
+Puck is free and open source. Requires Puck for Mac. Try a 30-second test without an account, phone or NFC tag. For everyday sessions, pair an iPhone and scan your NFC sticker or printed QR code. Install the extension in each browser you want to use.
 
 **Permission explanations**
 

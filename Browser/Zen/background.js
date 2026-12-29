@@ -44,7 +44,7 @@ function offline() {
   online = false;
   publish([],false);
   badge.setBadgeText({text:"!"});
-  badge.setTitle({title:"Block · Open the Mac app to reconnect"});
+  badge.setTitle({title:"Puck · Open the Mac app to reconnect"});
   clearTimeout(timer);
   timer = setTimeout(connect,retry);
   retry = Math.min(30000,retry*2);
@@ -60,7 +60,7 @@ function connect() {
     online = true;
     publish(blocked);
     badge.setBadgeText({text:blocked.length ? "ON" : ""});
-    badge.setTitle({title:blocked.length ? "Block · Focus active" : "Block · Connected"});
+    badge.setTitle({title:blocked.length ? "Puck · Focus active" : "Puck · Connected"});
   });
 }
 connect();

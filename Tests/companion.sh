@@ -4,11 +4,11 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/main.swift"; rmdir "$tmp"' EXIT
 {
-  cat Mac/Rules.swift Block/CompanionTransport.swift
-  sed -n '/^struct RecoveryContact:/,/^}/p' Block/Model.swift
+  cat Mac/Rules.swift Puck/CompanionTransport.swift
+  sed -n '/^struct RecoveryContact:/,/^}/p' Puck/Model.swift
   echo 'import CryptoKit'
   echo 'import CoreImage.CIFilterBuiltins'
-  sed -n '/^enum PaperKey {/,/No temporary/{ /No temporary/!p; }' Block/Paper.swift
+  sed -n '/^enum PaperKey {/,/No temporary/{ /No temporary/!p; }' Puck/Paper.swift
   echo '}'
   cat <<'SWIFT'
 let first = PaperKey.fresh()

@@ -37,7 +37,7 @@ struct FocusMode: Codable {
     #endif
 }
 
-struct BlockData: Codable {
+struct PuckData: Codable {
     // Keep the selected list in its original fields for upgrades and shield restoration.
     var modeEmoji: String?
     func symbol(for name: String) -> String {
@@ -131,9 +131,9 @@ enum Scan: String, Identifiable {
         switch self {
         case .spare: "Scan a different sticker to save it as a spare for ending sessions."
         case .pair, .replace: "Hold the top of your iPhone against one NFC sticker to pair it."
-        case .start: "Hold the top of your iPhone against your Block to pause your apps."
-        case .stop: "Scan the same Block to open your apps again."
-        case .check: "Hold the top of your iPhone against your Block to test it."
+        case .start: "Hold the top of your iPhone against your Puck to pause your apps."
+        case .stop: "Scan the same Puck to open your apps again."
+        case .check: "Hold the top of your iPhone against your Puck to test it."
         }
     }
 }
@@ -141,7 +141,7 @@ enum Scan: String, Identifiable {
 @MainActor @Observable final class Model {
     enum Step: Int { case welcome, permission, apps, pair, ready }
     private(set) var book = DayBook()
-    private(set) var data = BlockData() {
+    private(set) var data = PuckData() {
         didSet {
             if oldValue.history.count != data.history.count { book = DayBook(data.history) }
         }
@@ -200,7 +200,7 @@ enum Scan: String, Identifiable {
     init() {
         var directory = URL.applicationSupportDirectory
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-        catch { message = "Storage is unavailable. Free up space and restart Block." }
+        catch { message = "Storage is unavailable. Free up space and restart Puck." }
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? directory.setResourceValues(values)
@@ -214,16 +214,16 @@ enum Scan: String, Identifiable {
         file = directory.appending(path: "block-v1.json")
         #endif
         if FileManager.default.fileExists(atPath: file.path) {
-            do { data = try JSONDecoder().decode(BlockData.self, from: Data(contentsOf: file)) }
+            do { data = try JSONDecoder().decode(PuckData.self, from: Data(contentsOf: file)) }
             catch {
-                message = "Couldn’t restore your setup. Block has cleared its restrictions. Please set up again."
+                message = "Couldn’t restore your setup. Puck has cleared its restrictions. Please set up again."
                 clear()
             }
         }
         book = DayBook(data.history)
         #if targetEnvironment(simulator) && DEBUG
         if testing && ProcessInfo.processInfo.arguments.contains("-historyFixture") {
-            data = BlockData.sampleHistory()
+            data = PuckData.sampleHistory()
             book = DayBook(data.history)
             page = .activity
         }
@@ -288,10 +288,10 @@ enum Scan: String, Identifiable {
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             refresh()
-            if !allowed { message = "Allow Screen Time access for Block in Settings, then return here." }
+            if !allowed { message = "Allow Screen Time access for Puck in Settings, then return here." }
         } catch {
             refresh()
-            if !allowed { message = "Block needs permission to pause apps. Try again or open Settings and check Screen Time access for Block." }
+            if !allowed { message = "Puck needs permission to pause apps. Try again or open Settings and check Screen Time access for Puck." }
         }
         #endif
     }
@@ -377,7 +377,7 @@ enum Scan: String, Identifiable {
         scan = action
         #if !(targetEnvironment(simulator) && DEBUG)
         reader.start(message: action.prompt) { [weak self] result in
-            guard let self else { return "Reopen Block to try again." }
+            guard let self else { return "Reopen Puck to try again." }
             let error = self.finish(result)
             if let error { self.message = error }
             return error
@@ -398,7 +398,7 @@ enum Scan: String, Identifiable {
             let now = Date()
             if action == .spare {
                 guard !active, let main = data.block, data.spare == nil else { return "Finish your session or remove your existing spare first." }
-                guard main != uid else { return "That’s your main Block. Use a second sticker for your spare." }
+                guard main != uid else { return "That’s your main Puck. Use a second sticker for your spare." }
                 next.spare = uid
                 guard save(next) else { return message }
                 message = "Spare paired. Keep it somewhere safe. It can only end a session."
@@ -408,11 +408,11 @@ enum Scan: String, Identifiable {
                 next.block = uid
                 guard save(next) else { return message }
                 page = .home
-                message = action == .pair ? "Your Block is paired. Scan it again when you’re ready to pause your apps." : "Your new Block is paired."
+                message = action == .pair ? "Your Puck is paired. Scan it again when you’re ready to pause your apps." : "Your new Puck is paired."
             } else {
                 let usingSpare = uid == data.spare
-                if usingSpare && action == .start { return "A spare can only end a session. Scan your main Block to start." }
-                guard uid == data.block || usingSpare else { return "That’s a different sticker. Scan the Block you paired with this iPhone." }
+                if usingSpare && action == .start { return "A spare can only end a session. Scan your main Puck to start." }
+                guard uid == data.block || usingSpare else { return "That’s a different sticker. Scan the Puck you paired with this iPhone." }
                 switch action {
                 case .start where !active:
                     next.started = now
@@ -421,7 +421,7 @@ enum Scan: String, Identifiable {
                 case .stop where active:
                     end(emergency: false)
                 case .check:
-                    message = usingSpare ? "This is your spare. It can end an active session." : "This is your paired Block. Your apps haven’t changed."
+                    message = usingSpare ? "This is your spare. It can end an active session." : "This is your paired Puck. Your apps haven’t changed."
                 default: return "Your session changed. Please try again."
                 }
             }
@@ -451,7 +451,7 @@ enum Scan: String, Identifiable {
         turn = nil
         guard !active else { return }
         clear()
-        if save(BlockData()) {
+        if save(PuckData()) {
             LocalProfile.shared.reset()
             page = .home
             #if targetEnvironment(simulator) && DEBUG
@@ -477,7 +477,7 @@ enum Scan: String, Identifiable {
     }
 
     @discardableResult
-    private func save(_ next: BlockData, mustRelease: Bool = false) -> Bool {
+    private func save(_ next: PuckData, mustRelease: Bool = false) -> Bool {
         do {
             try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
             data = next
@@ -487,16 +487,16 @@ enum Scan: String, Identifiable {
                 data = next
                 try? FileManager.default.removeItem(at: file)
             }
-            message = "Block couldn’t save your changes. Check your iPhone storage and try again."
+            message = "Puck couldn’t save your changes. Check your iPhone storage and try again."
             return false
         }
     }
 }
 
 #if targetEnvironment(simulator) && DEBUG
-private extension BlockData {
-    static func sampleHistory() -> BlockData {
-        var sample = BlockData()
+private extension PuckData {
+    static func sampleHistory() -> PuckData {
+        var sample = PuckData()
         sample.welcomed = true
         sample.access = true
         sample.examples = ["Social"]

@@ -56,7 +56,7 @@ struct BrowserOption: Identifiable {
         return url
     }
     var payload:[String:Any] {
-        var info:[String:Any] = ["name":Self.host,"description":"Block local tab connection","type":"stdio","path":Self.helper.path]
+        var info:[String:Any] = ["name":Self.host,"description":"Puck local tab connection","type":"stdio","path":Self.helper.path]
         if gecko { info["allowed_extensions"] = ["tabs@blockfocus.app"] }
         else {
             let key = edge ? "EdgeExtensionID" : "ChromeExtensionID"
@@ -108,7 +108,7 @@ struct BrowserOption: Identifiable {
             if item.safari {
                 SFSafariApplication.showPreferencesForExtension(withIdentifier:SafariLink.id) { [weak self] failure in
                     guard failure != nil else { return }
-                    Task { @MainActor in self?.error = "Open Safari → Settings → Extensions and enable Pause Tabs." }
+                    Task { @MainActor in self?.error = "Open Safari → Settings → Extensions and enable Puck — Pause tabs." }
                 }
                 return
             }

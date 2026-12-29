@@ -1,4 +1,4 @@
-# Block Friends and Mac sync
+# Puck Friends and Mac sync
 
 Deploy a dedicated Cloudflare Worker and D1 database. The app works offline without Friends. The public project leaves the server URL blank so forks never send data to another deployment.
 
@@ -25,10 +25,10 @@ When the Mac acknowledges a new session, the phone normally skips publishing it 
 Run `node live-test.cjs https://your-worker.your-subdomain.workers.dev` with Node 22+ and the ws package against a deployment you own. It uses disposable pairs. The native tests compile with Swift 5 language mode on macOS. From the app project root use the following commands.
 
 ```sh
-xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Block/LiveSession.swift Tests/LiveSync.swift -o /tmp/BlockLocalTest
-/tmp/BlockLocalTest
-xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Block/LiveSession.swift Tests/Relay.swift -o /tmp/BlockRelayTest
-/tmp/BlockRelayTest https://your-worker.your-subdomain.workers.dev
+xcrun swiftc -swift-version 5 -parse-as-library Puck/CompanionTransport.swift Puck/NearbySession.swift Puck/LiveSession.swift Tests/LiveSync.swift -o /tmp/PuckLocalTest
+/tmp/PuckLocalTest
+xcrun swiftc -swift-version 5 -parse-as-library Puck/CompanionTransport.swift Puck/NearbySession.swift Puck/LiveSession.swift Tests/Relay.swift -o /tmp/PuckRelayTest
+/tmp/PuckRelayTest https://your-worker.your-subdomain.workers.dev
 ```
 
 The local tests run two endpoints on the same Mac. They cannot measure NFC detection, Wi-Fi between two devices, or the time taken for a browser to draw a cover.

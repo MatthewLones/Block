@@ -64,15 +64,15 @@ private struct MacApp: Identifiable {
     }
     private func sendRelease() async {
         guard let key = token, let request = release, !submitting, !suspended,
-              releaseStatus != "Open Block on iPhone to finish." else { return }
+              releaseStatus != "Open Puck on iPhone to finish." else { return }
         submitting = true
         defer { submitting = false }
         var result = "Mac unlocked. Waiting for internet…"
         do {
             let reply = try await CompanionTransport.call("release",token:key,body:request)
-            if reply.ok == true { result = "Open Block on iPhone to finish." }
+            if reply.ok == true { result = "Open Puck on iPhone to finish." }
         } catch let issue as CompanionTransport.Issue where issue.status == 409 {
-            result = "Pairing changed. Check Block on iPhone."
+            result = "Pairing changed. Check Puck on iPhone."
         } catch {}
         guard key == token, release?.version == request.version else { return }
         releaseStatus = result
@@ -300,11 +300,11 @@ private final class LaunchDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-@main struct BlockMac: App {
+@main struct PuckMac: App {
     @NSApplicationDelegateAdaptor(LaunchDelegate.self) private var launchDelegate
     @StateObject private var state = Companion()
     var body: some Scene {
-        Window("Block for Mac", id:"main") {
+        Window("Puck for Mac", id:"main") {
             MainScreen(state:state, relay:state.relay, setup:state.setup)
                 .frame(width:520,height:648)
                 .preferredColorScheme(.dark)
@@ -312,7 +312,7 @@ private final class LaunchDelegate: NSObject, NSApplicationDelegate {
         MenuBarExtra {
             QuickPanel(state:state,relay:state.relay).preferredColorScheme(.dark)
         } label: {
-            Image(nsImage:MenuIcon.icon).accessibilityLabel(state.active ? "Block · Focusing" : "Block")
+            Image(nsImage:MenuIcon.icon).accessibilityLabel(state.active ? "Puck · Focusing" : "Puck")
             if state.active { Image(systemName:"lock.fill") }
         }.menuBarExtraStyle(.window)
     }
@@ -363,7 +363,7 @@ private struct Brand:View {
     var body:some View {
         HStack(spacing:7) {
             Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
-            Text("Block").font(.system(size:29,weight:.semibold,design:.serif)).tracking(-1)
+            Text("Puck").font(.system(size:29,weight:.semibold,design:.serif)).tracking(-1)
         }
     }
 }
@@ -409,7 +409,7 @@ private struct QuickPanel:View {
                 Brand()
                 Spacer()
                 Button { open() } label: { Image(systemName:"gearshape").padding(5) }.help("Open settings")
-                Button { NSApp.terminate(nil) } label: { Image(systemName:"power").padding(5) }.help("Quit Block")
+                Button { NSApp.terminate(nil) } label: { Image(systemName:"power").padding(5) }.help("Quit Puck")
             }.buttonStyle(.plain)
             if state.paired {
                 FocusCard(state:state,relay:relay)
@@ -423,7 +423,7 @@ private struct QuickPanel:View {
                 if state.active {
                     Button { open(true) } label: { Text("Emergency unlock").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction())
                 } else {
-                    Button { open() } label: { Text("Manage Block").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction(primary:true))
+                    Button { open() } label: { Text("Manage Puck").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction(primary:true))
                 }
             } else {
                 Button { open() } label: { Text("Connect your iPhone").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction(primary:true))
@@ -438,7 +438,7 @@ private struct QuickPanel:View {
     private var service:NSSharingService?
     private var completed:(()->Void)?
     func compose(_ done:@escaping ()->Void) {
-        let items:[Any] = ["I’m using an emergency unlock to end my Block session. Thanks for keeping me accountable."]
+        let items:[Any] = ["I’m using an emergency unlock to end my Puck session. Thanks for keeping me accountable."]
         guard let message = NSSharingService(named:.composeMessage), message.canPerform(withItems:items) else {
             error = "Messages is unavailable. You can still unlock privately."
             return
@@ -479,7 +479,7 @@ private struct EmergencySheet:View {
             Text(confirm ? "Unlock privately?" : "Emergency unlock").font(.system(size:28,weight:.medium,design:.serif))
             Text(confirm ? "End this session without sending a message." : "Choose who to tell in Messages. Review the message and press Send to end this session.")
                 .fixedSize(horizontal:false,vertical:true)
-            Text("Your Mac unlocks first. Open Block on your iPhone while online to finish there.").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text("Your Mac unlocks first. Open Puck on your iPhone while online to finish there.").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if let issue = messenger.error { Text(issue).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true) }
             if confirm {
                 Button("End session without a message") { state.endFromMac(expected) }.buttonStyle(CapsuleAction(primary:true))
@@ -576,7 +576,7 @@ private struct MainScreen:View {
             .alert("Disconnect this Mac?",isPresented:$disconnecting) {
                 Button("Cancel",role:.cancel) {}
                 Button("Disconnect",role:.destructive) { Task { await state.disconnect(); code = ""; pane = 0 } }
-            } message: { Text("Your iPhone stays paired with your physical Block.") }
+            } message: { Text("Your iPhone stays paired with your physical Puck.") }
     }
     private func startGuide() {
         chosen = relay.browsers
@@ -588,7 +588,7 @@ private struct MainScreen:View {
             Spacer()
             Image(systemName:"laptopcomputer.and.iphone").font(.system(size:55,weight:.light)).foregroundStyle(mint)
             title("Connect your iPhone")
-            Text("In Block, open Settings → Connect Mac.\nEnter your pairing code here.").multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(4)
+            Text("In Puck, open Settings → Connect Mac.\nEnter your pairing code here.").multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(4)
             TextField("12-character code",text:$code).textFieldStyle(.plain).multilineTextAlignment(.center)
                 .font(.system(size:20,weight:.medium,design:.monospaced)).surface(17)
                 .onChange(of:code) { _,s in code = String(s.uppercased().filter { "ABCDEF0123456789".contains($0) }.prefix(12)) }
@@ -612,7 +612,7 @@ private struct MainScreen:View {
                 sites
                 login
             } else {
-                Text(step == 0 ? "Pick as many as you use. You can add more later." : "Approve Block in each browser. Come back here to check the connection.")
+                Text(step == 0 ? "Pick as many as you use. You can add more later." : "Approve Puck in each browser. Come back here to check the connection.")
                     .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if let issue = setup.error ?? relay.problem { Text(issue).foregroundStyle(.orange) }
                 ScrollView {
@@ -754,13 +754,13 @@ private struct MainScreen:View {
                 LabeledContent("Cloud sync",value:state.liveConnected ? "Live" : "Reconnecting")
                 if let route = state.lastRoute { LabeledContent("Last update",value:route) }
             }.surface()
-            Text("Close this window to keep Block running in the menu bar.").foregroundStyle(.secondary).font(.callout)
+            Text("Close this window to keep Puck running in the menu bar.").foregroundStyle(.secondary).font(.callout)
             if let issue = setup.error { Text(issue).foregroundStyle(.orange) }
             Spacer()
             HStack {
                 Button("Disconnect iPhone") { disconnecting = true }.disabled(state.active)
                 Spacer()
-                Button("Quit Block") { NSApp.terminate(nil) }
+                Button("Quit Puck") { NSApp.terminate(nil) }
             }.buttonStyle(CapsuleAction())
         }
     }

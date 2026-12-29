@@ -12,7 +12,7 @@ struct SettingsScreen: View {
                 VStack(spacing: 12) {
                     HStack {
                         RowIcon("wave.3.right")
-                        Text("Your Block").font(.headline)
+                        Text("Your Puck").font(.headline)
                         Spacer()
                         Label("Paired", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Style.mint)
                     }
@@ -25,12 +25,12 @@ struct SettingsScreen: View {
                             if model.data.block == nil { model.read(.pair) } else { model.confirmReplace = true }
                         }
                         Divider()
-                        row(model.data.paper == nil ? "Print a paper Block" : "Replace paper Block", "printer") {
+                        row(model.data.paper == nil ? "Print a paper Puck" : "Replace paper Puck", "printer") {
                             model.printing = true
                         }
                         if model.data.paper != nil && model.data.block != nil {
                             Divider()
-                            row("Remove paper Block", "qrcode") { removingPaper = true }
+                            row("Remove paper Puck", "qrcode") { removingPaper = true }
                                 .alert("Stop accepting the paper code?", isPresented: $removingPaper) {
                                     Button("Cancel", role: .cancel) {}
                                     Button("Remove paper", role: .destructive) { _ = model.setPaper(nil) }
@@ -53,7 +53,7 @@ struct SettingsScreen: View {
                             Label("Paired", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Style.mint)
                         }
                     }
-                    Text(model.data.spare == nil ? "Keep a second sticker somewhere safe. It can end a session if you lose your Block." : "This sticker can end a session, but only your main Block can start one.")
+                    Text(model.data.spare == nil ? "Keep a second sticker somewhere safe. It can end a session if you lose your Puck." : "This sticker can end a session, but only your main Puck can start one.")
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if !model.active {
                         Divider()
@@ -76,13 +76,13 @@ struct SettingsScreen: View {
                     row("Help & privacy", "questionmark.circle") { model.showHelp = true }
                     if !model.active {
                         Divider()
-                        row("Delete Block data", "trash") { model.confirmDelete = true }.foregroundStyle(.red)
+                        row("Delete Puck data", "trash") { model.confirmDelete = true }.foregroundStyle(.red)
                     }
                     #if targetEnvironment(simulator) && DEBUG
                     Button("Simulate revoked access") { model.revoke() }.font(.footnote).tint(.secondary)
                     #endif
                     Divider()
-                    row("Lost your Block?", "lock.open") {
+                    row("Lost your Puck?", "lock.open") {
                         if model.active {
                             if (model.data.recoveryContacts ?? []).isEmpty { model.confirmUnlock = true }
                             else { model.recovery = true }
@@ -100,7 +100,7 @@ struct SettingsScreen: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
             }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(BlockPress())
+        }.buttonStyle(PuckPress())
     }
 }
 
@@ -113,26 +113,26 @@ struct Help: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Using Block").font(Style.heading(34))
+                Text("Using Puck").font(Style.heading(34))
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44).charcoalButton()
-                }.buttonStyle(BlockPress()).accessibilityLabel("Close")
+                }.buttonStyle(PuckPress()).accessibilityLabel("Close")
             }.padding(.vertical, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Detail("wave.3.right", "Pair one sticker", "Use an NTAG213, 215 or 216. Separate it from other tags. Hold the top back edge of your unlocked iPhone flat against it until you feel the scan.")
-                    Detail("qrcode", "Prefer paper?", "Choose Print a paper Block during setup or between sessions. Scan the same paper to start and stop. Replacing it invalidates every old copy.")
-                    Detail("laptopcomputer", "Connect Mac", "Enter the code from Settings → Connect Mac on your Mac. Keep Block open there. If a session is out of date, reopen Block on your iPhone while online.")
-                    Detail("pause.fill", "Start and finish", "Open Block, tap Scan to block and touch the sticker. Put it somewhere out of reach. When you’re done, tap Scan to unblock and use the same sticker.")
-                    Detail("iphone", "Having trouble?", "Move the sticker away from metal and remove thick cases. Check Screen Time access in Settings. You can test the sticker in Block’s settings without starting a session.")
-                    Detail("lock.open", "Lost your Block?", "Scan a paired spare or tap Lost your Block? at the bottom of Settings, then confirm. If you use Accountability, you can send a fresh photo or choose a private unlock. You can always revoke Block’s access in iPhone Settings under Screen Time.")
+                    Detail("qrcode", "Prefer paper?", "Choose Print a paper Puck during setup or between sessions. Scan the same paper to start and stop. Replacing it invalidates every old copy.")
+                    Detail("laptopcomputer", "Connect Mac", "Enter the code from Settings → Connect Mac on your Mac. Keep Puck open there. If a session is out of date, reopen Puck on your iPhone while online.")
+                    Detail("pause.fill", "Start and finish", "Open Puck, tap Scan to block and touch the sticker. Put it somewhere out of reach. When you’re done, tap Scan to unblock and use the same sticker.")
+                    Detail("iphone", "Having trouble?", "Move the sticker away from metal and remove thick cases. Check Screen Time access in Settings. You can test the sticker in Puck’s settings without starting a session.")
+                    Detail("lock.open", "Lost your Puck?", "Scan a paired spare or tap Lost your Puck? at the bottom of Settings, then confirm. If you use Accountability, you can send a fresh photo or choose a private unlock. You can always revoke Puck’s access in iPhone Settings under Screen Time.")
                     Divider()
                     Text("Privacy").font(Style.heading(30))
-                    Text("Block keeps your app choices, sticker IDs and sessions on this phone. Friends uses Cloudflare to store a display name, small profile photo, streak, expiry and friend connections. Requests show your name. Accepted friends see your photo and streak.").foregroundStyle(.secondary)
+                    Text("Puck keeps your app choices, sticker IDs and sessions on this phone. Friends uses Cloudflare to store a display name, small profile photo, streak, expiry and friend connections. Requests show your name. Accepted friends see your photo and streak.").foregroundStyle(.secondary)
                     Text("Mac sync shares the current mode name, session start and connection status through Cloudflare. App and site lists stay local. Disconnect under Connect Mac.").foregroundStyle(.secondary)
-                    Text("Recovery contacts stay on this phone. Messages handles the photo and recipients when you tap Send. Block never uploads them to Friends.").foregroundStyle(.secondary)
-                    Text("Delete your Friends profile in Edit profile. To erase everything, end the current session and choose Delete Block data in Settings.").foregroundStyle(.secondary)
+                    Text("Recovery contacts stay on this phone. Messages handles the photo and recipients when you tap Send. Puck never uploads them to Friends.").foregroundStyle(.secondary)
+                    Text("Delete your Friends profile in Edit profile. To erase everything, end the current session and choose Delete Puck data in Settings.").foregroundStyle(.secondary)
                     if !previousOwner.isEmpty {
                         Button("Delete old iCloud profile", role: .destructive) { confirmLegacy = true }
                             .alert("Delete your old iCloud streak?", isPresented: $confirmLegacy) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Block · Print studio</title>
+<title>Puck · Print studio</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;padding:clamp(16px,5vw,72px);max-width:1250px;background:#141416;color:#fcfbf5;font:16px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
 header,.flex,.presets{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -22,7 +22,7 @@ footer{border-top:1px solid #373737;padding:28px 0;display:grid;grid-template-co
 footer p{margin:8px 0 0;font-size:15px}
 @media(max-width:800px){main,footer{grid-template-columns:1fr;gap:22px}main{margin:18px 0 26px}h1{font-size:42px}header{padding-bottom:16px}canvas{max-height:43vh;object-fit:contain}small{font-size:10px}footer{gap:20px}}
 </style>
-<header><h1>Block</h1><small>Print studio &nbsp; / &nbsp; 51 × 51 mm</small></header>
+<header><h1>Puck</h1><small>Print studio &nbsp; / &nbsp; 51 × 51 mm</small></header>
 <main>
 <figure><canvas width="1250" height="1080" id="drawing" aria-label="Preview of the assembled enclosure and section through the sticker pocket"></canvas>
 <figcaption>Cross-section &nbsp;·&nbsp; <span style="color:#ffcc74">25 mm sticker</span> &nbsp;·&nbsp; 1.4 mm face</figcaption></figure>
@@ -39,7 +39,7 @@ footer p{margin:8px 0 0;font-size:15px}
 <footer>
 <div><h2>01 &nbsp;Slice</h2><p>Import in millimetres at 100%. The scan face prints down, the base lip up. With a 0.4 mm nozzle try PLA, 0.2 mm layers, three walls, 15% infill and no supports. Slice for your printer.</p></div>
 <div><h2>02 &nbsp;Fit</h2><p>Remove strings or burrs. Dry fit the parts. The lip has 0.3 mm clearance per side. One base fits every 51 mm top. These parts don’t fit the earlier 42 mm case.</p></div>
-<div><h2>03 &nbsp;Scan</h2><p>Place one 25 mm sticker inside the tapered circle under the lid. Test it with Block on your iPhone away from metal. Press it flat and retest. Glue only the rim when happy with the fit.</p></div>
+<div><h2>03 &nbsp;Scan</h2><p>Place one 25 mm sticker inside the tapered circle under the lid. Test it with Puck on your iPhone away from metal. Press it flat and retest. Glue only the rim when happy with the fit.</p></div>
 </footer>
 <script>
 // Distances in mm. All contours run counterclockwise seen from above.
@@ -166,7 +166,7 @@ document.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>{height.va
 $('#download').onclick=()=>{
   let h=Number(height.value),k=parts.value;
   const url=URL.createObjectURL(new Blob([binary(h,k)],{type:'model/stl'})),a=document.createElement('a');
-  a.download=k==='base'?'Block-51-base.stl':'Block-51x'+h+'mm'+(k==='lid'?'-top':'')+'.stl';
+  a.download=k==='base'?'Puck-51-base.stl':'Puck-51x'+h+'mm'+(k==='lid'?'-top':'')+'.stl';
   a.href=url;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000)
 };
 update();

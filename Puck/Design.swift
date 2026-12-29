@@ -42,7 +42,7 @@ struct Action: View {
                 .frame(maxWidth: .infinity).frame(minHeight: 56)
             if light { label.foregroundStyle(.black).primarySurface() }
             else { label.foregroundStyle(.white).charcoalButton(prominent: true) }
-        }.buttonStyle(BlockPress()).opacity(enabled ? 1 : 0.52)
+        }.buttonStyle(PuckPress()).opacity(enabled ? 1 : 0.52)
             .sensoryFeedback(.impact(weight: .light), trigger: taps) { _, _ in haptics }
     }
 }

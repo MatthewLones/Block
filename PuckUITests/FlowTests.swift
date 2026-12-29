@@ -17,7 +17,7 @@ import XCTest
         XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 8), "Missing \(name)")
     }
 
-    func setupBlock() {
+    func setupPuck() {
         app.launchArguments = ["-uiTest", "-fresh"]
         app.launch()
         tap("Get started")
@@ -34,7 +34,7 @@ import XCTest
     }
 
     func testReplayLeavesSessionUnchanged() {
-        setupBlock()
+        setupPuck()
         tap("Scan to block")
         tap("Sticker A")
         present("Scan to unblock")
@@ -83,7 +83,7 @@ import XCTest
     }
 
     func testModesAndProfile() {
-        setupBlock()
+        setupPuck()
         tap("tab.apps")
         tap("New mode")
         present("Work")
@@ -153,7 +153,7 @@ import XCTest
     }
 
     func testRoundTrip() {
-        setupBlock()
+        setupPuck()
         tap("Scan to block")
         tap("Cancel")
         tap("Scan to block")
@@ -188,8 +188,8 @@ import XCTest
     }
 
     func testBackupAndGroups() {
-        setupBlock()
-        XCTAssertFalse(app.buttons["How to use Block"].exists)
+        setupPuck()
+        XCTAssertFalse(app.buttons["How to use Puck"].exists)
         tap("tab.apps")
         XCTAssertTrue(app.staticTexts["Community"].waitForExistence(timeout: 6))
         tap("Social")
@@ -226,8 +226,8 @@ import XCTest
         tap("Choose apps")
         tap("Social")
         tap("Save")
-        tap("Print a paper Block")
-        present("Print my Block")
+        tap("Print a paper Puck")
+        present("Print my Puck")
         tap("Close")
         tap("Scan to pair")
         tap("Sticker A")
@@ -243,11 +243,11 @@ import XCTest
     }
 
     func testRecoveryAndReplacement() {
-        setupBlock()
+        setupPuck()
         tap("Scan to block")
         tap("Sticker A")
         tap("tab.settings")
-        tap("Lost your Block?")
+        tap("Lost your Puck?")
         tap("Unblock now")
         tap("tab.settings")
         tap("Replace sticker")

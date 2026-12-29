@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct BlockPress: ButtonStyle {
+struct PuckPress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -33,7 +33,7 @@ enum Page: Int, CaseIterable {
     var icon: String { ["house.fill", "square.grid.2x2.fill", "chart.bar.fill", "gearshape.fill"][rawValue] }
 }
 
-struct BlockBar: View {
+struct PuckBar: View {
     @Binding var selected: Page
     @AppStorage("haptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduced

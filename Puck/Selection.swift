@@ -2,7 +2,7 @@ import SwiftUI
 import FamilyControls
 import ManagedSettings
 
-extension BlockData {
+extension PuckData {
     var summary: String {
         #if targetEnvironment(simulator) && DEBUG
         if examples.contains("Social") { return "\(count + 1) apps · 1 category" }
@@ -47,7 +47,7 @@ struct PickerSheet: View {
                 } label: {
                     Image(systemName: back == nil ? "xmark" : "chevron.left")
                         .font(.subheadline.bold()).frame(width: 44, height: 44).charcoalButton()
-                }.buttonStyle(BlockPress()).accessibilityLabel(back == nil ? "Cancel" : "Back")
+                }.buttonStyle(PuckPress()).accessibilityLabel(back == nil ? "Cancel" : "Back")
                 Text(creating ? emoji + "  " + name : "Choose apps")
                     .font(.headline).lineLimit(1).padding(.leading, 6)
                 Spacer()
@@ -58,7 +58,7 @@ struct PickerSheet: View {
                 } label: {
                     Text("Save").font(.headline).padding(.horizontal, 18).frame(height: 44)
                         .foregroundStyle(.black).background(Style.mint, in: Capsule())
-                }.buttonStyle(BlockPress()).disabled(!canSave).opacity(canSave ? 1 : 0.45)
+                }.buttonStyle(PuckPress()).disabled(!canSave).opacity(canSave ? 1 : 0.45)
             }.padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 5)
             #if targetEnvironment(simulator) && DEBUG
             List(["Social", "Videos", "Games"], id: \.self) { example in
@@ -158,7 +158,7 @@ struct CategorySection<Title: View, Items: View>: View {
 }
 
 struct SelectionTree: View {
-    let data: BlockData
+    let data: PuckData
     private var choices: FamilyActivitySelection { data.selection }
     private var groups: [CategoryGroup] {
         CategoryGroup.resolved(data.groups ?? [], selection: choices, known: (data.otherModes ?? []).flatMap { $0.groups ?? [] })
@@ -267,7 +267,7 @@ private struct CategoryRow: View {
                     Button(action: edit) {
                         Image(systemName: "pencil").font(.subheadline.weight(.medium))
                             .frame(width: 40, height: 40).charcoalButton()
-                    }.buttonStyle(BlockPress()).accessibilityLabel("Organize category")
+                    }.buttonStyle(PuckPress()).accessibilityLabel("Organize category")
                 }
             }
             if expanded && hasItems {

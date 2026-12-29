@@ -75,7 +75,7 @@ final class Reader: NSObject, NFCTagReaderSessionDelegate {
             _ = handler?(.cancelled)
         } else {
             _ = handler?(.error(code == .readerSessionInvalidationErrorSessionTimeout
-                ? "The scan timed out. Tap Scan again and hold the top of your phone against your Block."
+                ? "The scan timed out. Tap Scan again and hold the top of your phone against your Puck."
                 : "Couldn’t scan. \(error.localizedDescription)"))
         }
     }

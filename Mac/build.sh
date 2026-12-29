@@ -22,7 +22,7 @@ done
 [[ -z "${FirefoxListing:-}" || "$FirefoxListing" == https://addons.mozilla.org/*/firefox/addon/* || "$FirefoxListing" == https://addons.mozilla.org/firefox/addon/* ]] || {
   echo 'Expected a Mozilla Add-ons listing.' >&2; exit 1
 }
-dest=${1:-"$PWD/build/Block for Mac.app"}
+dest=${1:-"$PWD/build/Puck for Mac.app"}
 out="$dest/Contents"
 mkdir -p "$out/MacOS" "$out/Resources"
 rm -f "$out/MacOS/BlockSiteFilter" "$out/Library/LaunchDaemons/app.blockfocus.companion.SiteFilter.plist"
@@ -33,7 +33,7 @@ for n in 16 32 128 256 512; do
  for scale in 1 2; do
     suffix=""
     if (( scale == 2 )); then suffix="@2x"; fi
-    sips -z $((n*scale)) $((n*scale)) Shield/BlockLogo.png --out "$tmp/Icon.iconset/icon_${n}x${n}${suffix}.png" >/dev/null
+    sips -z $((n*scale)) $((n*scale)) Shield/PuckLogo.png --out "$tmp/Icon.iconset/icon_${n}x${n}${suffix}.png" >/dev/null
  done
 done
 iconutil -c icns "$tmp/Icon.iconset" -o "$out/Resources/Icon.icns"
@@ -55,6 +55,6 @@ elif [[ -d "$out/PlugIns/PauseTabs.appex" ]]; then
   exit 1
 fi
 args=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 -O Mac/Rules.swift)
-xcrun swiftc "${args[@]}" Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/SafariLink.swift Browser/Safari/State.swift Mac/BlockMac.swift Block/LiveSession.swift Block/CompanionTransport.swift Block/NearbySession.swift -o "$out/MacOS/BlockMac"
+xcrun swiftc "${args[@]}" Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/SafariLink.swift Browser/Safari/State.swift Mac/PuckMac.swift Puck/LiveSession.swift Puck/CompanionTransport.swift Puck/NearbySession.swift -o "$out/MacOS/PuckMac"
 codesign --force --sign "${BLOCK_SIGN_ID:--}" --options runtime "${appflags[@]}" "$dest"
 codesign --verify --strict --deep "$dest"

@@ -5,10 +5,10 @@ file=$(mktemp -d)
 trap 'rm -f "$file/main.swift"; rmdir "$file"' EXIT
 {
   echo 'import Foundation'
-  sed -n '/^struct Session:/,/^}/p' Block/Model.swift
-  cat Block/Days.swift
-  sed -n '/^struct Streak:/,/^}/p' Block/Friends.swift
-  sed -n '/^struct Crop:/,/^}/p' Block/Crop.swift
+  sed -n '/^struct Session:/,/^}/p' Puck/Model.swift
+  cat Puck/Days.swift
+  sed -n '/^struct Streak:/,/^}/p' Puck/Friends.swift
+  sed -n '/^struct Crop:/,/^}/p' Puck/Crop.swift
   cat <<'SWIFT'
 var calendar = Calendar(identifier: .gregorian)
 calendar.timeZone = TimeZone(identifier: "America/Toronto")!
@@ -40,7 +40,7 @@ struct FamilyActivitySelection {
     var categoryTokens: Set<Int> = [5,6]
 }
 SWIFT
-  sed '/^import /d' Block/Groups.swift
+  sed '/^import /d' Puck/Groups.swift
   cat <<'SWIFT'
 let selection = FamilyActivitySelection()
 let first = CategoryGroup(category:5, apps:[1,2], sites:[4], emoji:"🎮")
