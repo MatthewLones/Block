@@ -25,6 +25,7 @@ private struct MacApp: Identifiable {
     }
     @Published var apps: [MacApp] = []
     let filter = FilterClient()
+    let shield = BrowserShield()
     private var activation:NSObjectProtocol?
     private var wake:NSObjectProtocol?
     private var sync:Task<Void,Never>?
@@ -161,6 +162,7 @@ private struct MacApp: Identifiable {
         // Approval can change in Settings while Block stays in the background.
         // Reuse the normal sync cycle, including manual refresh, while waiting.
         if filter.status == .requiresApproval { filter.refresh() }
+        if active { shield.refreshTrust() }
         do {
             let data = try await CompanionTransport.call("state", token:key)
             guard key == token else { return }
@@ -175,6 +177,7 @@ private struct MacApp: Identifiable {
         let center = NSWorkspace.shared.notificationCenter
         if let activation { center.removeObserver(activation); self.activation = nil }
         filter.update(active && !suspended ? rules.effectiveDomains : [])
+        shield.configure(rules,browsers:browsers,session:active && !suspended)
         guard active && !suspended && (!rules.apps.isEmpty || rules.browsers) else { return }
         activation = center.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in self?.checkFrontApp() }
@@ -265,7 +268,7 @@ private struct MainScreen: View {
                 if let name = state.blocked { Text("\(name) is paused. Scan your Block to end the session.").font(.callout) }
                 Picker("Rules",selection:$sites) { Text("Mac apps").tag(false); Text("Websites").tag(true) }
                     .labelsHidden().pickerStyle(.segmented)
-                if sites { WebsiteRules(rules:$state.rules,filter:state.filter,active:state.active) }
+                if sites { WebsiteRules(rules:$state.rules,filter:state.filter,shield:state.shield,active:state.active) }
                 else { apps }
             } else {
                 Spacer()
@@ -317,8 +320,10 @@ private struct MainScreen: View {
 private struct WebsiteRules: View {
     @Binding var rules: Rules
     @ObservedObject var filter: FilterClient
+    @ObservedObject var shield: BrowserShield
     let active:Bool
     @State private var site = ""
+    @State private var mediaInfo = false
     @State private var invalid = false
     private var syncHost: String? {
         (Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String).flatMap(Rules.host)
@@ -336,11 +341,50 @@ private struct WebsiteRules: View {
                         Button(filter.status == .requiresApproval ? "Open Settings" : "Enable filter") { filter.enable() }
                     }
                 }
-                Text("During focus, a Mac helper blocks new lookups for these sites and subdomains. Other sites and tabs stay open. Uses system DNS.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Blocks new connections that use your Mac’s DNS during focus.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if filter.status == .requiresApproval {
                     Text("Allow Block in System Settings → General → Login Items & Extensions.").foregroundStyle(mint)
                 }
                 if let error = filter.error { Text(error).foregroundStyle(.orange) }
+                Divider()
+                HStack {
+                    Label("Shield open tabs",systemImage:"rectangle.on.rectangle")
+                        .font(.headline).foregroundStyle(mint)
+                    Spacer()
+                    if !shield.trusted {
+                        accessMenu
+                    } else {
+                        if #available(macOS 27.3, *) { accessMenu }
+                        Toggle("Shield open tabs",isOn:$shield.enabled).labelsHidden().toggleStyle(.switch)
+                            .tint(mint).disabled(active || shield.testing)
+                    }
+                }
+                Text("Checks the front browser’s page locally during focus. Covers matching pages without closing tabs or saving history.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                if let hint = shield.accessHint {
+                    Text(hint).font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+                } else if #available(macOS 27.3, *), !shield.trusted {
+                    Text("Choose a browser, then use + → Block for Mac → Choose Apps in System Settings.")
+                        .font(.caption).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+                }
+                if shield.trusted && shield.enabled && !active {
+                    HStack {
+                        if shield.testing {
+                            Button("End preview") { shield.endTest() }
+                        } else {
+                            Menu("Test shield") {
+                                ForEach(previewBrowsers,id:\.absoluteString) { url in
+                                    Button(url.deletingPathExtension().lastPathComponent) {
+                                        if let id = Bundle(url:url)?.bundleIdentifier { shield.preview(id) }
+                                    }
+                                }
+                            }.fixedSize()
+                        }
+                        Text(shield.testResult ?? "Opens example.org for 25 seconds.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+                Divider()
                 if rules.browsers { Text("Pause entire browsers is also on in Mac apps.").foregroundStyle(.orange) }
                 VStack(alignment:.leading,spacing:12) {
                     HStack {
@@ -363,9 +407,9 @@ private struct WebsiteRules: View {
                         }.padding(.vertical,3)
                     }
                 }.disabled(active)
-                Text("Cached pages may still load. Browsers with their own DNS or a proxy can bypass this filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("The shield needs a readable page address. Background audio can continue. Private DNS or a proxy can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-        }.onAppear { filter.refresh() }
+        }.onAppear { filter.refresh(); shield.refreshTrust() }
         .task(id:filter.status) {
             guard filter.status == .requiresApproval else { return }
             // Keep the visible setup screen in sync during the Settings handoff.
@@ -375,7 +419,29 @@ private struct WebsiteRules: View {
                 filter.refresh()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh(); shield.refreshTrust() }
+    }
+    private var accessMenu:some View {
+        Menu(shield.trusted ? "Browsers" : "Allow browser access") {
+            ForEach(previewBrowsers,id:\.absoluteString) { url in
+                if let id = Bundle(url:url)?.bundleIdentifier {
+                    let name = url.deletingPathExtension().lastPathComponent
+                    let allowed = shield.allowed(id)
+                    Button(allowed ? "✓ " + name : "Allow " + name) { shield.requestAccess(id) }
+                        .disabled(allowed)
+                }
+            }
+            Divider()
+            Button("Open System Settings…") { shield.openSettings() }
+        }.fixedSize()
+    }
+    private var previewBrowsers:[URL] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.urlsForApplications(toOpen:URL(string:"https://example.org")!)
+            .filter { url in
+                guard let id = Bundle(url:url)?.bundleIdentifier else { return false }
+                return seen.insert(id).inserted
+            }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
     private func add() {
         guard rules.domains.count < 100, let host = Rules.host(site),

@@ -15,11 +15,23 @@ On iPhone choose **Settings → Connect Mac → Get pairing code** between sessi
 3. Scan a sticker or paper on iPhone. Give the Mac about 20 seconds online. Test a new request to a selected site and an unrelated site in Zen, Safari and Chrome. A blocked site should fail to load while the browser stays open. The iPhone displays the Block shield.
 4. Scan again. If necessary reopen Block on iPhone and choose **Sync now** on Mac. While disconnected a running companion keeps its last state. Quitting or unlinking the Mac ends its local restrictions. Disable the helper in Websites between sessions before removing the app.
 
-The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. No Accessibility permission or browser history access is needed. The companion polls about every 18 seconds while paired, retries more slowly offline and refreshes on wake.
+The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. DNS filtering by itself needs no Accessibility permission or browser history access. The companion polls about every 18 seconds while paired, retries more slowly offline and refreshes on wake.
 
-To cover already-open pages and pause media without closing tabs, see the optional [Zen test add-on](Browser/README.md). It supports Instagram, X and YouTube.
+### Native tab shield
 
-Build on macOS 14 or later with Xcode after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. Both executables must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
+Block for Mac includes a native cover for the front browser. Under **Websites → Allow browser access**, choose a browser. On macOS 27.3, go to **Privacy & Security → System & App Protection Override → + → Block for Mac → Choose Apps** and select just the browser you want to cover. You may need to authenticate. Earlier releases require broader Accessibility permission. Leave **Pause entire browsers** off and leave the browser itself unchecked under Mac apps.
+
+Pick **Test shield → Zen** between focus sessions to open example.org for a 25-second test. Try switching tabs and returning. The preview leaves your focus state, DNS settings and existing tabs untouched. Close the example tab when done. Use the same test for any installed HTTPS browser.
+
+During focus, the shield checks the front browser's visible page through macOS Accessibility. It needs the browser to expose a readable web area and page address. The address is matched locally without saving it. The shield covers the page and consumes clicks. It leaves browser navigation available. Keyboard shortcuts, background playback, picture-in-picture, other windows and split views may still expose content. A page can also change itself or be discarded by the browser. The shield does not close, reload or snapshot tabs, inspect page text or send global media keys.
+
+There is no browser polling outside focus or a requested preview. During a session the companion listens for browser activation, coalesces changes and checks for missed updates every 1.5 seconds only while a supported browser is frontmost. Mac sync still uses its separate 18-second schedule.
+
+For in-page media controls there is a separate [experimental Zen add-on](Browser/README.md). It is optional and requires explicit installation. No extension or browser helper is installed by the Mac build.
+
+### Building the Mac app
+
+Use the macOS 27.3 SDK or later in Xcode to build for macOS 14 or later after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. Both executables must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
 
 ## Paper instead of a sticker
 
