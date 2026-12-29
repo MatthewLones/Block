@@ -18,8 +18,9 @@ import CryptoKit
             return try JSONDecoder().decode(CompanionState.self,from:body)
         }
         let stream = LiveSession()
+        let phoneSignal = LiveSession()
         let local = NearbyReceiver()
-        defer { stream.stop(); local.stop() }
+        defer { phoneSignal.stop(); stream.stop(); local.stop() }
         var latest:CompanionState?
         var received = Date()
         var ready = false
@@ -63,6 +64,18 @@ import CryptoKit
             if !(await NearbySend.send(next,key:key)) { _ = try await send(phone,"publish",next) }
             try await wait { latest?.version == 3 }
             print("Unavailable nearby receiver to Swift socket",Int(received.timeIntervalSince(fallback)*1000),"ms")
+            var wakes = 0
+            phoneSignal.start(origin:origin,token:phone) { _ in wakes += 1 }
+            try await wait { wakes == 1 }
+            let requested = Date()
+            _ = try await send(mac,"release",.init(started:now,version:3))
+            try await wait { wakes == 2 }
+            let request = try await send(phone,"pending-release")
+            let start = Date(timeIntervalSince1970:Double(now))
+            guard request.releases(start:start,first:3,latest:3),
+                  !request.releases(start:start,first:5,latest:5),
+                  !request.releases(start:start+1,first:3,latest:3) else { throw URLError(.badServerResponse) }
+            print("Emergency request through phone channel and verified fetch",Int(-requested.timeIntervalSinceNow*1000),"ms")
             let end = Date()
             _ = try await send(phone,"publish",.init(version:4))
             try await wait { latest?.version == 4 && latest?.started == nil }

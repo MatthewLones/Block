@@ -10,6 +10,26 @@ async function nearby(data, phone, mac) {
   return {nearbyKey:btoa(String.fromCharCode(...bytes))}
 }
 export async function companion(route, key, sql, data, now, notify=()=>{}) {
+  // Local deliveries may be ahead of D1. The phone verifies both the exact
+  // start and the revision range of its own session before clearing Screen Time.
+  if (route === '/v1/release') {
+    const {started,version}=data
+    if (!Number.isSafeInteger(started) || started<=0 || started>now+3600 ||
+        !Number.isSafeInteger(version) || version<=0) return error('Invalid session.')
+    const row=await sql(`INSERT INTO mac_release(phone,mac,started,version,requested)
+      SELECT phone,mac,?,?,? FROM companions WHERE mac=?
+      ON CONFLICT(phone) DO UPDATE SET mac=excluded.mac,started=excluded.started,
+      version=excluded.version,requested=excluded.requested
+      WHERE excluded.version>=mac_release.version RETURNING phone`, started,version,now,key).first()
+    if (!row) return error('Pairing or session changed.',409)
+    notify(row.phone,'refresh')
+    return answer({ok:true})
+  }
+  if (route === '/v1/pending-release') {
+    const row=await sql(`SELECT r.started,r.version,r.requested AS updated FROM mac_release r
+      JOIN companions c ON c.phone=r.phone AND c.mac=r.mac WHERE c.phone=? AND r.requested>?`,key,now-86400).first()
+    return answer(row || {})
+  }
   if (route === '/v1/offer') {
     const code = crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
     await sql(`INSERT INTO companions(phone,offer,deadline,updated) VALUES(?,?,?,?)

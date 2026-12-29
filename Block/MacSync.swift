@@ -8,6 +8,8 @@ import SwiftUI
         var revision: Int
         var nearbyKey: String?
         var verifiedAt: Date?
+        var sessionStart: Date?
+        var firstVersion: Int?
     }
     private var link: Link?
     var enabled: Bool { link != nil }
@@ -17,6 +19,38 @@ import SwiftUI
     private(set) var busy = false
     private(set) var message: String?
     private var lastSent: Date?
+    private let incoming = LiveSession()
+    private var watching:Date?
+    private var lastCheck:Date?
+
+    // Listen only while Block is visible during a session. On resume, check
+    // the durable request as well, in case iOS suspended the socket.
+    func watch(_ model:Model, visible:Bool) {
+        incoming.stop()
+        watching = nil
+        guard visible, let start = model.data.started, let key = link?.key else { return }
+        watching = start
+        let origin = Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""
+        incoming.start(origin:origin,token:key) { [weak self, weak model] _ in
+            guard let self, let model else { return }
+            Task { await self.checkRelease(model) }
+        }
+        Task { await checkRelease(model) }
+    }
+
+    private func checkRelease(_ model:Model) async {
+        guard let start = watching, start == model.data.started, let key = link?.key else { return }
+        lastCheck = Date()
+        guard let request = try? await CompanionTransport.call("pending-release", token:key),
+              watching == start, model.data.started == start, let current = link, current.key == key,
+              current.sessionStart == start,
+              request.releases(start:start,first:current.firstVersion,latest:current.revision) else { return }
+        incoming.stop()
+        watching = nil
+        model.recovery = false
+        model.confirmUnlock = false
+        model.end(emergency:true)
+    }
     init() {
         if let raw = try? Data(contentsOf: location) { link = try? JSONDecoder().decode(Link.self, from: raw) }
     }
@@ -44,11 +78,15 @@ import SwiftUI
     func publish(_ model: Model, transition: Bool = false) async {
         guard var current = link else { return }
         current.revision += 1
+        if current.sessionStart != model.data.started {
+            current.sessionStart = model.data.started
+            current.firstVersion = model.active ? current.revision : nil
+        }
         do {
             try write(current)
             let state = CompanionState(mode: model.active ? model.data.mode : nil,
                                        started: model.data.started.map { Int($0.timeIntervalSince1970) },
-                                       version: current.revision)
+                                       version: current.revision, firstVersion: current.firstVersion)
             // The first authenticated sync provisions the pair. Revalidate at
             // least every 12 hours and whenever a pairing offer is outstanding.
             if !busy, offer == nil,
@@ -88,6 +126,9 @@ import SwiftUI
     }
 
     func retry(_ model: Model) async {
+        if watching != nil && (!incoming.connected || Date().timeIntervalSince(lastCheck ?? .distantPast) >= 120) {
+            await checkRelease(model)
+        }
         if message != nil || (model.active && Date().timeIntervalSince(lastSent ?? .distantPast) > 1800) {
             await publish(model)
         }
@@ -100,6 +141,8 @@ import SwiftUI
         do {
             _ = try await CompanionTransport.call("unpair", token: current.key)
             try FileManager.default.removeItem(at: location)
+            incoming.stop()
+            watching = nil
             link = nil
             lastSent = nil
             linked = false
@@ -135,6 +178,10 @@ struct MacPanel: View {
                         Text("Allow Local Network on both devices for nearby sync. Block uses Cloudflare when your Mac is out of reach.")
                     } else {
                         Text("Sync directly nearby or through Cloudflare when away. App and website lists stay on each device.")
+                    }
+                    if sync.enabled {
+                        Text("Your paired Mac can request an emergency unlock. If your iPhone is asleep, open Block to finish.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
                     if !model.active {

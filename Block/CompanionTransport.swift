@@ -11,6 +11,20 @@ struct CompanionState: Codable {
     var error: String?
     var nearby: Bool?
     var nearbyKey: String?
+    var firstVersion: Int?
+
+    // Local-only session boundary. A re-open may publish a newer revision
+    // of the same session. Never let a request cross a stop/start boundary.
+    func releases(start:Date?, first:Int?, latest:Int) -> Bool {
+        guard let start, let first, let version, started == Int(start.timeIntervalSince1970) else { return false }
+        return first > 0 && first <= version && version <= latest
+    }
+    func matchesRelease(_ request: CompanionState?) -> Bool {
+        guard let request, let started, request.started == started,
+              let marker = request.version, let version else { return false }
+        return marker <= version && (firstVersion ?? marker) <= marker
+    }
+
 
     func supersedes(_ other: CompanionState?) -> Bool {
         guard let version else { return false }

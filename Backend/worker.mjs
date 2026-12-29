@@ -1,6 +1,6 @@
 import {companion} from './companion.mjs'
 export { SessionChannel } from './live.mjs'
-const devices = ['offer','claim','publish','state','unpair']
+const devices = ['offer','claim','publish','state','unpair','release','pending-release']
 // No public directory or lookups. Requesting a friendship reveals only the
 // sender's name to the recipient. Both streaks and photos require acceptance.
 const reply = (body, status = 200) => Response.json(body, {
@@ -23,7 +23,7 @@ async function handle(request, env, ctx) {
   const channel = mac => env.SESSIONS.get(env.SESSIONS.idFromName(mac))
   if (live) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail('WebSocket required',426)
-    const paired = await env.DB.prepare('SELECT 1 AS linked FROM companions WHERE mac=?').bind(credential).first()
+    const paired = await env.DB.prepare('SELECT 1 AS linked FROM companions WHERE mac=?1 OR (phone=?1 AND mac IS NOT NULL)').bind(credential).first()
     if (!paired) return fail('Pair this Mac again.',401)
     return channel(credential).fetch('https://relay.invalid/live',{headers:{Upgrade:'websocket'}})
   }
@@ -97,6 +97,7 @@ export default {
   async scheduled(_,env) {
     const now=Math.floor(Date.now()/1000)
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM mac_release WHERE requested<=?').bind(now-86400),
       env.DB.prepare('UPDATE recovery SET sent=NULL,photo=NULL WHERE sent<=?').bind(now-86400),
       env.DB.prepare('DELETE FROM companions WHERE (mac IS NULL AND deadline<=?) OR updated<?').bind(now,now-90*86400)
     ])

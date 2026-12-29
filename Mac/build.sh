@@ -3,7 +3,8 @@ set -eu
 cd "$(dirname "$0")/.."
 dest=${1:-"$PWD/build/Block for Mac.app"}
 out="$dest/Contents"
-mkdir -p "$out/MacOS" "$out/Resources" "$out/Library/LaunchDaemons"
+mkdir -p "$out/MacOS" "$out/Resources"
+rm -f "$out/MacOS/BlockSiteFilter" "$out/Library/LaunchDaemons/app.blockfocus.companion.SiteFilter.plist"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/Icon.iconset"
@@ -24,11 +25,7 @@ for var in FirefoxListing ChromeListing EdgeListing ChromeExtensionID EdgeExtens
 done
 xcrun clang -mmacosx-version-min=14.0 -O2 -Wall -Werror Browser/TabBridge.c -o "$out/MacOS/BlockTabs"
 codesign --force --identifier app.blockfocus.tabs --sign "${BLOCK_SIGN_ID:--}" --options runtime "$out/MacOS/BlockTabs"
-label=app.blockfocus.companion.SiteFilter
-cp "Mac/$label.plist" "$out/Library/LaunchDaemons/"
-args=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 -O Mac/Rules.swift Mac/FilterAPI.swift)
-xcrun swiftc "${args[@]}" Mac/LocalDNS.swift Mac/SiteFilter.swift -o "$out/MacOS/BlockSiteFilter"
-codesign --force --identifier "$label" --sign "${BLOCK_SIGN_ID:--}" --options runtime "$out/MacOS/BlockSiteFilter"
-xcrun swiftc "${args[@]}" Mac/FilterClient.swift Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/BlockMac.swift Mac/LiveSession.swift Block/CompanionTransport.swift Block/NearbySession.swift -o "$out/MacOS/BlockMac"
+args=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 -O Mac/Rules.swift)
+xcrun swiftc "${args[@]}" Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/BlockMac.swift Block/LiveSession.swift Block/CompanionTransport.swift Block/NearbySession.swift -o "$out/MacOS/BlockMac"
 codesign --force --sign "${BLOCK_SIGN_ID:--}" --options runtime "$dest"
 codesign --verify --strict --deep "$dest"

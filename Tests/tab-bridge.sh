@@ -21,7 +21,7 @@ import Foundation
     }
 }
 SWIFT
-xcrun swiftc -swift-version 5 -parse-as-library Mac/TabRelay.swift "$tmp/Start.swift" -o "$tmp/relay"
+xcrun swiftc -swift-version 5 -parse-as-library Mac/Rules.swift Mac/TabRelay.swift "$tmp/Start.swift" -o "$tmp/relay"
 python3 - "$tmp" <<'PY'
 import sys, os, subprocess as sp, struct, select, json, time, statistics
 root=sys.argv[1]

@@ -25,7 +25,6 @@ private struct MacApp: Identifiable {
         }
     }
     @Published var apps: [MacApp] = []
-    let filter = FilterClient()
     let relay = TabRelay()
     let setup = BrowserSetup()
     private var activation:NSObjectProtocol?
@@ -46,7 +45,44 @@ private struct MacApp: Identifiable {
     private var token: String?
     private let location = URL.applicationSupportDirectory.appending(path: "BlockCompanion/device")
     private var checking = false
-    var active: Bool { session?.started != nil }
+    @Published private(set) var release:CompanionState?
+    @Published private(set) var releaseStatus:String?
+    @Published var showEmergency = false
+    private var submitting = false
+    var active: Bool { session?.started != nil && session?.matchesRelease(release) != true }
+
+    func endFromMac(_ expected:CompanionState) {
+        guard active, let session, session.started == expected.started,
+              session.matchesRelease(expected), let version = session.version else { return }
+        let request = CompanionState(started:session.started,version:version)
+        release = request
+        UserDefaults.standard.set(try? JSONEncoder().encode(request),forKey:"pendingMacRelease")
+        blocked = nil
+        showEmergency = false
+        enforce()
+        Task { await self.sendRelease() }
+    }
+    private func sendRelease() async {
+        guard let key = token, let request = release, !submitting, !suspended,
+              releaseStatus != "Open Block on iPhone to finish." else { return }
+        submitting = true
+        defer { submitting = false }
+        var result = "Mac unlocked. Waiting for internet…"
+        do {
+            let reply = try await CompanionTransport.call("release",token:key,body:request)
+            if reply.ok == true { result = "Open Block on iPhone to finish." }
+        } catch let issue as CompanionTransport.Issue where issue.status == 409 {
+            result = "Pairing changed. Check Block on iPhone."
+        } catch {}
+        guard key == token, release?.version == request.version else { return }
+        releaseStatus = result
+    }
+    private func resetRelease() {
+        release = nil
+        releaseStatus = nil
+        showEmergency = false
+        UserDefaults.standard.removeObject(forKey:"pendingMacRelease")
+    }
 
     init() {
         if let saved = UserDefaults.standard.data(forKey: "rules"), let values = try? JSONDecoder().decode(Rules.self, from: saved) { rules = values }
@@ -54,6 +90,9 @@ private struct MacApp: Identifiable {
             token = key
             paired = true
             status = "Connecting…"
+            if let raw = UserDefaults.standard.data(forKey:"pendingMacRelease") {
+                release = try? JSONDecoder().decode(CompanionState.self,from:raw)
+            }
             if let cache = UserDefaults.standard.data(forKey: "lastSession") { session = try? JSONDecoder().decode(CompanionState.self, from: cache) }
         }
         nearby.onReady = { [weak self] ready in self?.receivingNearby = ready }
@@ -67,7 +106,6 @@ private struct MacApp: Identifiable {
         wake = center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.paired else { return }
-                self.filter.update([])
                 self.nearby.stop()
                 self.enforce()
                 if !self.suspended { self.startSync(immediate:true) }
@@ -113,6 +151,7 @@ private struct MacApp: Identifiable {
         // This watchdog never scans the browser tree.
         sync = Task(priority:.utility) { [weak self] in
             if immediate { await self?.poll() }
+            await self?.sendRelease()
             var elapsed = 0
             while !Task.isCancelled {
                 do { try await Task.sleep(for:.seconds(15),tolerance:.seconds(1)) }
@@ -120,7 +159,7 @@ private struct MacApp: Identifiable {
                 guard let self, self.token == key, !self.suspended else { return }
                 if self.liveConnected != self.live.connected { self.liveConnected = self.live.connected }
                 elapsed += 15
-                if self.active && !self.filter.filtering { self.filter.update(self.rules.effectiveDomains) }
+                if self.release != nil { await self.sendRelease() }
                 if !self.live.connected || elapsed >= 180 {
                     await self.poll()
                     elapsed = 0
@@ -180,6 +219,7 @@ private struct MacApp: Identifiable {
         paired = false
         blocked = nil
         session = nil
+        resetRelease()
         enforce()
         status = "Ready to pair"
         UserDefaults.standard.removeObject(forKey:"lastSession")
@@ -199,13 +239,12 @@ private struct MacApp: Identifiable {
         lastRoute = route
         if session?.version != data.version || session?.started != data.started || session?.mode != data.mode || session == nil {
             let wasActive = active
+            if !data.matchesRelease(session) { showEmergency = false }
+            if release != nil && !data.matchesRelease(release) { resetRelease() }
             session = data
             if !active { blocked = nil }
             UserDefaults.standard.set(try? JSONEncoder().encode(data),forKey:"lastSession")
-            if active != wasActive { enforce() }
-        }
-        if active && !suspended && !rules.domains.isEmpty && !filter.filtering {
-            filter.update(rules.effectiveDomains)
+            if active != wasActive || (data.started != nil && relay.preview) { enforce() }
         }
     }
     private var pollAgain = false
@@ -217,9 +256,6 @@ private struct MacApp: Identifiable {
             checking = false
             if pollAgain { pollAgain = false; Task { await self.poll() } }
         }
-        // Approval can change in Settings while Block stays in the background.
-        // Reuse the normal sync cycle, including manual refresh, while waiting.
-        if filter.status == .requiresApproval { filter.refresh() }
         do {
             let data = try await CompanionTransport.call("state", token:key,body:.init(nearby:true))
             guard key == token else { return }
@@ -233,7 +269,6 @@ private struct MacApp: Identifiable {
     private func enforce() {
         let center = NSWorkspace.shared.notificationCenter
         if let activation { center.removeObserver(activation); self.activation = nil }
-        filter.update(active && !suspended ? rules.effectiveDomains : [])
         relay.update(active && !suspended ? rules.effectiveDomains : [])
         guard active && !suspended && (!rules.apps.isEmpty || rules.browsers) else { return }
         activation = center.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
@@ -245,6 +280,7 @@ private struct MacApp: Identifiable {
     private func checkFrontApp() {
         guard active && !suspended, let current = NSWorkspace.shared.frontmostApplication,
               let id = current.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+              !(showEmergency && id == "com.apple.MobileSMS"),
               rules.apps.contains(id) || (rules.browsers && browsers.contains(id)) else { return }
         blocked = current.localizedName ?? "App"
         // Preserve unsaved documents. No force quits, settings changes or browser history.
@@ -267,209 +303,475 @@ private final class LaunchDelegate: NSObject, NSApplicationDelegate {
 @main struct BlockMac: App {
     @NSApplicationDelegateAdaptor(LaunchDelegate.self) private var launchDelegate
     @StateObject private var state = Companion()
-    init() {
-        if CommandLine.arguments.contains("--filter-status") {
-            let bundled = FilterClient.hasHelper(in: Bundle.main.bundleURL)
-            let signed = FilterIdentity.requirement(FilterIdentity.label) != nil
-            let status = FilterClient().status
-            print("helper=\(bundled) signed=\(signed) status=\(status.rawValue) needsRegistration=\(FilterClient.needsRegistration(status))")
-            exit(0)
-        }
-    }
     var body: some Scene {
         Window("Block for Mac", id:"main") {
-            MainScreen(state:state).frame(width:510,height:690)
+            MainScreen(state:state, relay:state.relay, setup:state.setup)
+                .frame(width:520,height:648)
                 .preferredColorScheme(.dark)
-        }.windowResizability(.contentSize).defaultPosition(.center)
-        MenuBarExtra("Block",systemImage:state.active ? "lock.fill" : "square.stack.3d.up") {
-            Bar(relay:state.relay,state:state)
-        }
+        }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize).defaultPosition(.center)
+        MenuBarExtra {
+            QuickPanel(state:state,relay:state.relay).preferredColorScheme(.dark)
+        } label: {
+            Image(nsImage:MenuIcon.icon).accessibilityLabel(state.active ? "Block · Focusing" : "Block")
+            if state.active { Image(systemName:"lock.fill") }
+        }.menuBarExtraStyle(.window)
     }
 }
 
-private struct Bar: View {
-    @ObservedObject var relay: TabRelay
-    @ObservedObject var state: Companion
-    @Environment(\.openWindow) var openWindow
-    var body: some View {
-        Text(state.active ? state.session?.mode ?? "Focusing" : state.status)
-        if state.paired {
-            Text(relay.browsers.isEmpty ? "No browser connected" : (relay.browsers.count == 1 ? "1 browser connected" : "\(relay.browsers.count) browsers connected"))
-            Text(state.receivingNearby ? "Nearby receiver ready" : "Nearby unavailable")
-            Text(state.liveConnected ? "Cloud updates live" : "Cloud updates reconnecting")
-            if let route = state.lastRoute { Text("Last update · " + route) }
-        }
-        Button("Show Block") { openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true) }
-        if state.paired {
-            Button("Sync now") { Task { await state.poll() } }
-            Button("Disconnect this Mac") { Task { await state.disconnect() } }
-        }
-        Divider()
-        Button("Quit Block") { NSApp.terminate(nil) }
-    }
-}
-
-private struct MainScreen: View {
-    @ObservedObject var state: Companion
-    @State private var code = ""
-    @State private var search = ""
-    @AppStorage("selectedSetupPane") private var pane = 0
-    @State private var disconnecting = false
-    private var heading: Font { .system(size:34,weight:.medium,design:.serif) }
-    var body: some View {
-        VStack(alignment:.leading,spacing:18) {
-            HStack {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:58,height:58).clipShape(RoundedRectangle(cornerRadius:14))
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Block").font(heading)
-                    HStack(spacing:6) {
-                        Circle().fill(state.paired && state.status == "Connected" ? mint : .secondary).frame(width:7,height:7)
-                        Text(state.status == "Connected" && state.liveConnected ? "Connected · Live" : state.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }
-                Spacer()
-                if state.paired {
-                    Button { Task { await state.poll() } } label: { Image(systemName:"arrow.clockwise") }.help("Sync now")
-                    Button("Disconnect") { disconnecting = true }
-                }
+private enum MenuIcon {
+    static let icon:NSImage = {
+        let image = NSImage(size:NSSize(width:22,height:18),flipped:false) { _ in
+            NSColor.black.setFill()
+            for x in [1,11] {
+                let pill = NSBezierPath(roundedRect:NSRect(x:x,y:2,width:8,height:14),xRadius:3,yRadius:3)
+                var transform = AffineTransform.identity
+                transform.translate(x:CGFloat(x)+4,y:9)
+                transform.rotate(byDegrees:-19)
+                transform.translate(x:-CGFloat(x)-4,y:-9)
+                pill.transform(using:transform)
+                pill.fill()
             }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
+private struct CapsuleAction: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.font(.system(size:13,weight:.semibold))
+            .foregroundStyle(primary ? dark : Color.white)
+            .padding(.horizontal,16).frame(minHeight:34)
+            .background((primary ? Color(white:0.96) : Color.white.opacity(0.09)),in:Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.09)))
+            .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.38)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .contentShape(Capsule())
+    }
+}
+private extension View {
+    func surface(_ inset:CGFloat = 16) -> some View {
+        padding(inset).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.white.opacity(0.047),in:RoundedRectangle(cornerRadius:20))
+            .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.048)))
+    }
+}
+private struct Brand:View {
+    var body:some View {
+        HStack(spacing:7) {
+            Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
+            Text("Block").font(.system(size:29,weight:.semibold,design:.serif)).tracking(-1)
+        }
+    }
+}
+private struct FocusCard:View {
+    @ObservedObject var state:Companion
+    @ObservedObject var relay:TabRelay
+    var body:some View {
+        HStack(spacing:13) {
+            Image(systemName:state.active ? "lock.fill" : "iphone")
+                .font(.system(size:20,weight:.medium)).foregroundStyle(mint)
+                .frame(width:42,height:42).background(mint.opacity(0.11),in:Circle())
+            VStack(alignment:.leading,spacing:5) {
+                Text(state.active ? state.session?.mode ?? "Focus" : (state.release == nil ? "Ready to focus" : "Mac unlocked"))
+                    .font(.system(size:17,weight:.semibold)).lineLimit(1)
+                Text(state.release == nil ? (state.status == "Connected" ? "iPhone connected" : state.status) : state.releaseStatus ?? "Sending to iPhone…")
+                    .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer(minLength:2)
+            if state.active, let started = state.session?.started {
+                Text(Date(timeIntervalSince1970:TimeInterval(started)),style:.timer)
+                    .monospacedDigit().foregroundStyle(mint).font(.system(size:16,weight:.medium))
+                    .multilineTextAlignment(.trailing).frame(width:83)
+            } else {
+                Button { Task { await state.poll() } } label: {
+                    Image(systemName:"arrow.clockwise").padding(6)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).help("Sync now")
+            }
+        }.surface()
+    }
+}
+private struct QuickPanel:View {
+    @ObservedObject var state:Companion
+    @ObservedObject var relay:TabRelay
+    @Environment(\.openWindow) private var openWindow
+    private func open(_ recover:Bool = false) {
+        openWindow(id:"main")
+        NSApp.activate(ignoringOtherApps:true)
+        if recover { state.showEmergency = true }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Brand()
+                Spacer()
+                Button { open() } label: { Image(systemName:"gearshape").padding(5) }.help("Open settings")
+                Button { NSApp.terminate(nil) } label: { Image(systemName:"power").padding(5) }.help("Quit Block")
+            }.buttonStyle(.plain)
             if state.paired {
+                FocusCard(state:state,relay:relay)
                 HStack {
-                    Label(state.active ? state.session?.mode ?? "Focus" : "Ready to focus",systemImage:state.active ? "lock.fill":"checkmark.circle")
-                        .font(.title3.bold()).foregroundStyle(mint)
+                    Image(systemName:"globe").foregroundStyle(mint)
+                    Text(relay.browsers.isEmpty ? "No connected browser" : relay.browsers.count == 1 ? "1 browser connected" : "\(relay.browsers.count) browsers connected")
                     Spacer()
-                    if let start = state.session?.started { Text(Date(timeIntervalSince1970:Double(start)), style:.timer).monospacedDigit() }
-                }.padding(16).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
-                if let name = state.blocked { Text("\(name) is paused. Scan your Block to end the session.").font(.callout) }
-                Picker("Rules",selection:$pane) {
-                    Text("Browsers").tag(0)
-                    Text("Websites").tag(1)
-                    Text("Mac apps").tag(2)
-                }.labelsHidden().pickerStyle(.segmented)
-                switch pane {
-                case 1: WebsiteRules(rules:$state.rules,filter:state.filter,active:state.active)
-                case 2: apps
-                default: BrowserSetupView(relay:state.relay,setup:state.setup,active:state.active,rules:state.rules)
+                    if state.receivingNearby { Image(systemName:"antenna.radiowaves.left.and.right").foregroundStyle(mint).help("Nearby receiver ready") }
+                    if state.liveConnected { Image(systemName:"icloud").foregroundStyle(mint).help("Cloud updates live") }
+                }.font(.callout)
+                if state.active {
+                    Button { open(true) } label: { Text("Emergency unlock").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction())
+                } else {
+                    Button { open() } label: { Text("Manage Block").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction(primary:true))
                 }
             } else {
-                Spacer()
-                VStack(spacing:20) {
-                    Image(systemName:"iphone.and.arrow.forward").font(.system(size:40)).foregroundStyle(mint)
-                    Text("Pair your iPhone").font(heading)
-                    Text("In Block on iPhone, open Settings → Connect Mac.\nEnter the code shown there.").multilineTextAlignment(.center).foregroundStyle(.secondary)
-                    TextField("12-character code",text:$code).textFieldStyle(.plain).multilineTextAlignment(.center)
-                        .font(.system(size:22,design:.monospaced)).padding(14).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
-                        .onChange(of:code) { _,s in code = String(s.uppercased().filter { "ABCDEF0123456789".contains($0) }.prefix(12)) }
-                    Button { Task { pane = 0; await state.pair(code) } } label: {
-                        Text(state.busy ? "Pairing…" : "Connect Mac").font(.headline).foregroundStyle(.black)
-                            .frame(maxWidth:.infinity,minHeight:46).background(.white,in:Capsule())
-                    }.buttonStyle(.plain).disabled(code.count != 12 || state.busy).opacity(code.count == 12 ? 1 : 0.5)
-                    Text("Keep Block running in the menu bar to follow your sessions.").font(.caption).foregroundStyle(.secondary)
-                }.padding(26).frame(maxWidth:.infinity).background(.white.opacity(0.04),in:RoundedRectangle(cornerRadius:24))
-                Spacer()
+                Button { open() } label: { Text("Connect your iPhone").frame(maxWidth:.infinity) }.buttonStyle(CapsuleAction(primary:true))
             }
-        }.padding(26).background(dark)
+        }.padding(18).frame(width:330).background(dark)
+    }
+}
+
+@MainActor private final class Messenger:NSObject, ObservableObject, NSSharingServiceDelegate {
+    @Published var error:String?
+    @Published var composing = false
+    private var service:NSSharingService?
+    private var completed:(()->Void)?
+    func compose(_ done:@escaping ()->Void) {
+        let items:[Any] = ["I’m using an emergency unlock to end my Block session. Thanks for keeping me accountable."]
+        guard let message = NSSharingService(named:.composeMessage), message.canPerform(withItems:items) else {
+            error = "Messages is unavailable. You can still unlock privately."
+            return
+        }
+        service = message
+        completed = done
+        message.delegate = self
+        error = nil
+        composing = true
+        message.perform(withItems:items)
+    }
+    func sharingService(_ sharingService:NSSharingService,didShareItems items:[Any]) {
+        guard sharingService === service else { return }
+        let finish = completed
+        cancel()
+        finish?()
+    }
+    func sharingService(_ sharingService:NSSharingService,didFailToShareItems items:[Any],error:Error) {
+        guard sharingService === service else { return }
+        cancel()
+        self.error = "Message cancelled or unavailable. Your session is still active."
+    }
+    func cancel() {
+        service?.delegate = nil
+        service = nil
+        completed = nil
+        composing = false
+    }
+}
+private struct EmergencySheet:View {
+    @ObservedObject var state:Companion
+    let expected:CompanionState
+    @StateObject private var messenger = Messenger()
+    @State private var confirm = false
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            Image(systemName:"lock.open").font(.system(size:27)).foregroundStyle(mint)
+            Text(confirm ? "Unlock privately?" : "Emergency unlock").font(.system(size:28,weight:.medium,design:.serif))
+            Text(confirm ? "End this session without sending a message." : "Choose who to tell in Messages. Review the message and press Send to end this session.")
+                .fixedSize(horizontal:false,vertical:true)
+            Text("Your Mac unlocks first. Open Block on your iPhone while online to finish there.").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if let issue = messenger.error { Text(issue).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true) }
+            if confirm {
+                Button("End session without a message") { state.endFromMac(expected) }.buttonStyle(CapsuleAction(primary:true))
+            } else {
+                Button("Continue in Messages") { messenger.compose { state.endFromMac(expected) } }
+                    .buttonStyle(CapsuleAction(primary:true)).disabled(messenger.composing)
+                Button("Unlock privately…") { confirm = true }.buttonStyle(.plain).disabled(messenger.composing)
+            }
+            Button("Keep focusing") { state.showEmergency = false }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
+        }.padding(28).frame(width:402).background(dark).onDisappear { messenger.cancel() }
+    }
+}
+
+private struct MainScreen:View {
+    @ObservedObject var state:Companion
+    @ObservedObject var relay:TabRelay
+    @ObservedObject var setup:BrowserSetup
+    @State private var pane = 0
+    @State private var code = ""
+    @State private var search = ""
+    @State private var disconnecting = false
+    @State private var onboarding = false
+    @State private var chosen = Set<String>()
+    @State private var step = 0
+    @State private var testing = "youtube.com"
+    private let sections = ["Browsers","Websites","Mac apps","Settings"]
+    private let names = ["instagram.com":"Instagram","youtube.com":"YouTube","x.com":"X"]
+    private var supported:[BrowserOption] { setup.options.filter { $0.folder != nil } }
+    private var caption:Font { .system(size:12,weight:.medium) }
+    private func title(_ text:String) -> some View {
+        Text(text).font(.system(size:27,weight:.medium,design:.serif)).tracking(-0.6)
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack {
+                Brand()
+                Spacer()
+                if state.paired && onboarding {
+                    Button("Finish later") { onboarding = false }.buttonStyle(.plain).foregroundStyle(.secondary)
+                } else if state.active {
+                    Button("Emergency unlock") { state.showEmergency = true }.buttonStyle(CapsuleAction())
+                } else if state.paired {
+                    Button("Setup guide") { startGuide() }.buttonStyle(CapsuleAction())
+                }
+            }
+            if !state.paired { pairing }
+            else if onboarding && !state.active { guideFlow }
+            else {
+                FocusCard(state:state,relay:relay)
+                HStack(spacing:3) {
+                    ForEach(sections.indices,id:\.self) { i in
+                        Button { pane = i } label: {
+                            Text(sections[i]).font(.system(size:13,weight:.semibold))
+                                .frame(maxWidth:.infinity,minHeight:35)
+                                .foregroundStyle(pane == i ? dark : Color(white:0.76))
+                                .background(pane == i ? Color(white:0.96) : .clear,in:Capsule())
+                                .contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(4).background(.black.opacity(0.32),in:Capsule())
+                if let blocked = state.blocked { Text("\(blocked) is paused.").foregroundStyle(mint) }
+                switch pane {
+                case 1: sites
+                case 2: apps
+                case 3: settings
+                default: browsers
+                }
+            }
+            Spacer(minLength:0)
+        }.padding(.horizontal,26).padding(.top,30).padding(.bottom,14)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .background(dark.ignoresSafeArea())
+            .tint(mint)
+            .onAppear { setup.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in setup.refresh() }
+            .onChange(of:state.active) { _,active in
+                if active { onboarding = false; setup.guide = nil; disconnecting = false }
+            }
+            .sheet(item:$setup.guide) { item in guide(item) }
+            .sheet(isPresented:$state.showEmergency) {
+                if let snapshot = state.session { EmergencySheet(state:state,expected:snapshot) }
+            }
             .alert("Disconnect this Mac?",isPresented:$disconnecting) {
                 Button("Cancel",role:.cancel) {}
-                Button("Disconnect",role:.destructive) { Task { await state.disconnect() } }
-            } message: { Text("Mac blocking stops. Your phone session continues.") }
+                Button("Disconnect",role:.destructive) { Task { await state.disconnect(); code = ""; pane = 0 } }
+            } message: { Text("Your iPhone stays paired with your physical Block.") }
     }
-    private var apps: some View {
+    private func startGuide() {
+        chosen = relay.browsers
+        step = 0
+        onboarding = true
+    }
+    private var pairing:some View {
+        VStack(spacing:19) {
+            Spacer()
+            Image(systemName:"laptopcomputer.and.iphone").font(.system(size:55,weight:.light)).foregroundStyle(mint)
+            title("Connect your iPhone")
+            Text("In Block, open Settings → Connect Mac.\nEnter your pairing code here.").multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(4)
+            TextField("12-character code",text:$code).textFieldStyle(.plain).multilineTextAlignment(.center)
+                .font(.system(size:20,weight:.medium,design:.monospaced)).surface(17)
+                .onChange(of:code) { _,s in code = String(s.uppercased().filter { "ABCDEF0123456789".contains($0) }.prefix(12)) }
+            if state.status != "Ready to pair" && !state.busy { Text(state.status).foregroundStyle(.orange) }
+            Button { Task { await state.pair(code); if state.paired { code = ""; startGuide() } } } label: {
+                Text(state.busy ? "Connecting…" : "Connect Mac").frame(maxWidth:.infinity,minHeight:45)
+            }.buttonStyle(CapsuleAction(primary:true)).disabled(code.count != 12 || state.busy)
+            Spacer()
+        }.padding(.horizontal,24)
+    }
+
+    private var guideFlow:some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack(spacing:5) {
+                ForEach(0..<3) { i in Capsule().fill(i <= step ? mint : Color.white.opacity(0.1)).frame(height:3) }
+            }
+            title(["Choose your browsers","Connect each browser","What should pause?"][step])
+            if step == 2 {
+                sites
+                login
+            } else {
+                Text(step == 0 ? "Pick as many as you use. You can add more later." : "Approve Block in each browser. Come back here to check the connection.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                if let issue = setup.error ?? relay.problem { Text(issue).foregroundStyle(.orange) }
+                ScrollView {
+                    VStack(spacing:2) {
+                        ForEach(supported.filter { step == 0 || chosen.contains($0.id) }) { item in
+                            browserRow(item, choosing:step == 0)
+                        }
+                        if step == 0 && setup.options.contains(where:{$0.folder == nil}) {
+                            Text("Safari and other unlisted browsers don’t have an extension yet.").foregroundStyle(.secondary).font(.callout).padding(.top,12)
+                        }
+                    }.surface(12)
+                }
+            }
+            HStack {
+                if step > 0 { Button("Back") { step = step == 2 && chosen.isEmpty ? 0 : step-1 }.buttonStyle(CapsuleAction()) }
+                Spacer()
+                Button(step == 2 ? "Done" : step == 0 && chosen.isEmpty ? "Skip browsers" : "Continue") {
+                    if step == 2 { onboarding = false; pane = 0 }
+                    else { step = step == 0 && chosen.isEmpty ? 2 : step+1 }
+                }.buttonStyle(CapsuleAction(primary:true))
+            }
+        }
+    }
+    private func browserRow(_ browser:BrowserOption,choosing:Bool = false) -> some View {
+        let live = relay.browsers.contains(browser.id)
+        return HStack(spacing:11) {
+            Image(nsImage:NSWorkspace.shared.icon(forFile:browser.url.path)).resizable().frame(width:34,height:34)
+            VStack(alignment:.leading,spacing:3) {
+                Text(browser.name).font(.system(size:14,weight:.semibold))
+                if state.rules.apps.contains(browser.id) || state.rules.browsers { Text("Whole browser paused during focus").font(caption).foregroundStyle(.orange) }
+                else if live { Text("Connected").foregroundStyle(mint).font(caption) }
+                else if browser.folder == nil { Text("Extension unavailable").foregroundStyle(.secondary).font(caption) }
+                else if browser.registered { Text("Waiting for extension").foregroundStyle(.secondary).font(caption) }
+            }
+            Spacer()
+            if choosing {
+                Button { toggle(&chosen,browser.id) } label: {
+                    Image(systemName:chosen.contains(browser.id) ? "checkmark.circle.fill":"circle").font(.title2).foregroundStyle(mint)
+                }.buttonStyle(.plain).accessibilityLabel("Select " + browser.name)
+            } else if live {
+                Image(systemName:"checkmark.circle.fill").font(.title3).foregroundStyle(mint).padding(.trailing,7)
+            } else if browser.folder != nil {
+                Button(browser.registered ? "Set up" : "Connect") { setup.connect(browser) }
+                    .buttonStyle(CapsuleAction()).disabled(state.active)
+            }
+        }.frame(minHeight:49).padding(.horizontal,3)
+    }
+    private func toggle(_ set:inout Set<String>,_ key:String) {
+        if !set.insert(key).inserted { set.remove(key) }
+    }
+    private var browsers:some View {
         VStack(alignment:.leading,spacing:12) {
-            Toggle("Pause entire browsers",isOn:$state.rules.browsers).toggleStyle(.switch).tint(mint)
-            Text("For individual sites, leave browsers off and use Websites.").font(.caption).foregroundStyle(.secondary)
-            TextField("Search apps",text:$search).textFieldStyle(.roundedBorder)
+            HStack {
+                Text("Your browsers").font(.headline)
+                Spacer()
+                Button { setup.refresh() } label: { Image(systemName:"arrow.clockwise") }.buttonStyle(.plain).help("Find browsers")
+            }
+            if let issue = setup.error ?? relay.problem { Text(issue).foregroundStyle(.orange) }
             ScrollView {
-                LazyVStack(spacing:4) {
+                VStack(spacing:3) {
+                    ForEach(setup.options) { row in browserRow(row) }
+                }.surface(11)
+            }.scrollIndicators(.hidden)
+            if !relay.browsers.isEmpty && !state.active {
+                HStack {
+                    Image(systemName:"play.circle").foregroundStyle(mint)
+                    Text("Test an open tab for 30 seconds").foregroundStyle(.secondary).font(.callout)
+                    Spacer()
+                    Button(relay.preview ? "End test" : "Test YouTube") { testing = "youtube.com"; relay.togglePreview() }.buttonStyle(CapsuleAction())
+                }
+            } else if relay.browsers.isEmpty { Text("Connect an extension to pause pages in that browser.").foregroundStyle(.secondary) }
+        }
+    }
+    private var sites:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Pause these sites in connected browsers.").foregroundStyle(.secondary)
+            VStack(spacing:6) {
+                ForEach(Rules.suggestions,id:\.self) { host in
+                    HStack(spacing:12) {
+                        Image(systemName:host == "youtube.com" ? "play.rectangle.fill" : host == "instagram.com" ? "camera" : "xmark")
+                            .font(.system(size:17,weight:.medium)).frame(width:32,height:32)
+                        Text(names[host] ?? host).font(.system(size:14,weight:.semibold))
+                        Spacer()
+                        if !onboarding && !relay.browsers.isEmpty && !state.active && (!relay.preview || testing == host) {
+                            Button(relay.preview ? "End test" : "Test") { testing = host; relay.togglePreview(host) }.buttonStyle(CapsuleAction())
+                                .accessibilityLabel((relay.preview ? "End test " : "Test ") + (names[host] ?? host))
+                        }
+                        Toggle(host,isOn:Binding(get:{state.rules.domains.contains(host)},set:{_ in toggle(&state.rules.domains,host)}))
+                            .labelsHidden().toggleStyle(.switch).disabled(state.active)
+                    }.frame(height:48)
+                }
+            }.surface(12)
+            if relay.browsers.isEmpty { Text("No extension connected. Choose a browser in setup.").foregroundStyle(.orange) }
+            if !state.rules.domains.subtracting(Rules.suggestions).isEmpty {
+                Text("Your other saved domains are inactive. Only the sites above have extension support.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+    private var apps:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search Mac apps",text:$search).textFieldStyle(.plain)
+            }.surface(12)
+            Toggle("Pause entire browsers",isOn:$state.rules.browsers).toggleStyle(.switch)
+            ScrollView {
+                LazyVStack(spacing:3) {
                     ForEach(state.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { app in
-                        Toggle(isOn:Binding(get:{ state.rules.apps.contains(app.id) },set:{ flag in
-                            if flag { state.rules.apps.insert(app.id) } else { state.rules.apps.remove(app.id) }
-                        })) {
+                        Toggle(isOn:Binding(get:{ state.rules.apps.contains(app.id) },set:{_ in toggle(&state.rules.apps,app.id)})) {
                             HStack {
-                                Image(nsImage:NSWorkspace.shared.icon(forFile:app.url.path)).resizable().frame(width:28,height:28)
+                                Image(nsImage:NSWorkspace.shared.icon(forFile:app.url.path)).resizable().frame(width:29,height:29)
                                 Text(app.name)
                                 Spacer()
                             }
-                        }.toggleStyle(.switch).tint(mint).padding(.horizontal,10).frame(height:40)
+                        }.toggleStyle(.switch).padding(.horizontal,5).frame(height:41)
                     }
-                }
+                }.surface(8)
             }
         }.disabled(state.active)
     }
-}
-
-private struct WebsiteRules: View {
-    @Binding var rules: Rules
-    @ObservedObject var filter: FilterClient
-    let active:Bool
-    @State private var site = ""
-    @State private var invalid = false
-    private var syncHost: String? {
-        (Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String).flatMap(Rules.host)
+    private var login:some View {
+        HStack {
+            Label("Open at login",systemImage:"power")
+            Spacer()
+            if setup.login == .requiresApproval {
+                Button("Approve in Settings") { SMAppService.openSystemSettingsLoginItems() }.buttonStyle(CapsuleAction())
+            } else {
+                Toggle("Open at login",isOn:Binding(get:{setup.login == .enabled},set:{setup.loginItem($0)})).labelsHidden().toggleStyle(.switch)
+            }
+        }.surface()
     }
-    var body: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:14) {
-                HStack {
-                    Label(filter.filtering ? "Filtering websites" : filter.status == .requiresApproval ? "Approval needed" : filter.status == .enabled ? "Website filter ready" : "Website filter off",systemImage:"globe")
-                        .font(.headline).foregroundStyle(mint)
-                    Spacer()
-                    if filter.status == .enabled {
-                        Button("Disable") { Task { await filter.disable() } }.disabled(active)
-                    } else {
-                        Button(filter.status == .requiresApproval ? "Open Settings" : "Enable filter") { filter.enable() }
-                    }
-                }
-                Text("Blocks new connections that use your Mac’s DNS during focus.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                if filter.status == .requiresApproval {
-                    Text("Allow Block in System Settings → General → Login Items & Extensions.").foregroundStyle(mint)
-                }
-                if let error = filter.error { Text(error).foregroundStyle(.orange) }
-                Divider()
-                Text("Open tabs").font(.headline).foregroundStyle(mint)
-                Text("Connect an extension in Browsers to pause YouTube, Instagram and X. Other sites use the network filter for new connections.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Divider()
-                if rules.browsers { Text("Pause entire browsers is also on in Mac apps.").foregroundStyle(.orange) }
-                VStack(alignment:.leading,spacing:12) {
-                    HStack {
-                        TextField("example.com",text:$site).textFieldStyle(.roundedBorder).onSubmit { add() }
-                        Button("Add") { add() }
-                    }
-                    if invalid { Text("Choose a valid website outside the sync service.").foregroundStyle(.orange) }
-                    if !Set(Rules.suggestions).isSubset(of:rules.domains) {
-                        HStack {
-                            ForEach(Rules.suggestions.filter { !rules.domains.contains($0) },id:\.self) { domain in
-                                Button { rules.domains.insert(domain) } label: { Label(domain,systemImage:"plus") }
-                            }
-                        }
-                    }
-                    ForEach(rules.domains.sorted(),id:\.self) { host in
-                        HStack {
-                            Text(host).lineLimit(1)
-                            Spacer()
-                            Button("Remove") { rules.domains.remove(host) }
-                        }.padding(.vertical,3)
-                    }
-                }.disabled(active)
-                Text("Cached pages, private DNS and proxies can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-        }.onAppear { filter.refresh() }
-        .task(id:filter.status) {
-            guard filter.status == .requiresApproval else { return }
-            // Keep the visible setup screen in sync during the Settings handoff.
-            for _ in 0..<15 {
-                do { try await Task.sleep(for:.seconds(2)) } catch { return }
-                guard !Task.isCancelled, filter.status == .requiresApproval else { return }
-                filter.refresh()
-            }
+    private var settings:some View {
+        VStack(alignment:.leading,spacing:16) {
+            login
+            VStack(spacing:15) {
+                LabeledContent("Nearby",value:state.receivingNearby ? "Ready" : "Unavailable")
+                LabeledContent("Cloud sync",value:state.liveConnected ? "Live" : "Reconnecting")
+                if let route = state.lastRoute { LabeledContent("Last update",value:route) }
+            }.surface()
+            Text("Close this window to keep Block running in the menu bar.").foregroundStyle(.secondary).font(.callout)
+            if let issue = setup.error { Text(issue).foregroundStyle(.orange) }
+            Spacer()
+            HStack {
+                Button("Disconnect iPhone") { disconnecting = true }.disabled(state.active)
+                Spacer()
+                Button("Quit Block") { NSApp.terminate(nil) }
+            }.buttonStyle(CapsuleAction())
         }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh() }
     }
-    private func add() {
-        guard rules.domains.count < 100, let host = Rules.host(site),
-              syncHost.map({ $0 != host && !$0.hasSuffix("." + host) }) ?? true else { invalid = true; return }
-        invalid = false
-        rules.domains.insert(host)
-        site = ""
+    private func guide(_ item:BrowserOption) -> some View {
+        let address = item.gecko ? "about:debugging#/runtime/this-firefox" : (item.edge ? "edge://extensions" : "chrome://extensions")
+        return VStack(alignment:.leading,spacing:18) {
+            Text("Test in " + item.name).font(.system(size:27,weight:.medium,design:.serif))
+            Text("This development build has no published store listing yet.").foregroundStyle(.secondary)
+            Text("1. Open this address in " + item.name + ".")
+            HStack {
+                Text(address).font(.system(.callout,design:.monospaced)).textSelection(.enabled)
+                Spacer()
+                Button("Copy") { copy(address) }
+            }
+            Text(item.gecko ? "2. Choose Load Temporary Add-on. Select manifest.json. Repeat after restarting the browser." : "2. Enable Developer mode, choose Load unpacked and select the Chromium folder.")
+            Text("In the file picker press ⇧⌘G, then paste the copied path.").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Button("Copy path") { copy(item.package.path) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.package]) }
+                Spacer()
+                Button("Done") { setup.guide = nil }.keyboardShortcut(.defaultAction)
+            }
+        }.frame(width:390).padding(26).background(Color(white:0.115)).preferredColorScheme(.dark)
+    }
+    private func copy(_ text:String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text,forType:.string)
     }
 }

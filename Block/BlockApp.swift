@@ -12,6 +12,7 @@ struct BlockApp: App {
                     if phase == .active { model.refresh() }
                 }
                 .onChange(of: SyncKey(active: phase == .active, count: model.data.history.count, started: model.data.started), initial: true) { old, new in
+                    MacSync.shared.watch(model, visible:new.active)
                     // Don't cancel a transition when the scanner closes or the phone becomes inactive.
                     guard new.active || new.started != old.started else { return }
                     Task { await MacSync.shared.publish(model, transition: new.started != old.started) }

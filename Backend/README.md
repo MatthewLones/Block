@@ -16,7 +16,7 @@ Before opening registration to the public, review service limits, orphaned profi
 
 ## Session relay
 
-For an existing installation, retain the original D1 database and rate limit namespace. Include the SESSIONS Durable Object binding and its SQLite migration from the example. Deploy worker.mjs, companion.mjs and live.mjs together with Wrangler. This upgrade makes no changes to existing tables. Never deploy the example database ID. The previous phone and Mac clients continue to use the original POST endpoints.
+For an existing installation, retain the original D1 database and rate limit namespace. Include the SESSIONS Durable Object binding and its SQLite migration from the example. Deploy worker.mjs, companion.mjs and live.mjs together with Wrangler. For existing databases apply the additive migration with `wrangler d1 execute block-friends-v1 --remote --file release.sql` before deploying. Fresh installs include it in schema.sql. Never deploy the example database ID. The previous phone and Mac clients continue to use the original POST endpoints.
 
 The phone gets a five-minute pairing offer. Claiming it replaces any previous Mac. A linked device can request its shared nearby key over authenticated HTTPS. The two device credentials determine that pair's key, so switching either endpoint rotates it. Neither credential digest is returned. Mac keeps the key in memory, and iPhone keeps it with its existing protected link. The Bonjour service uses an opaque pair-specific name. A nearby observer may recognize repeated advertisements. Local packets use CryptoKit AES-GCM with separate message and acknowledgment contexts, a short freshness window and monotonically increasing session revisions.
 
@@ -25,9 +25,9 @@ When the Mac acknowledges a new session, the phone normally skips publishing it 
 Run `node live-test.cjs https://your-worker.your-subdomain.workers.dev` with Node 22+ and the ws package against a deployment you own. It uses disposable pairs. The native tests compile with Swift 5 language mode on macOS. From the app project root use the following commands.
 
 ```sh
-xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Mac/LiveSession.swift Tests/LiveSync.swift -o /tmp/BlockLocalTest
+xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Block/LiveSession.swift Tests/LiveSync.swift -o /tmp/BlockLocalTest
 /tmp/BlockLocalTest
-xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Mac/LiveSession.swift Tests/Relay.swift -o /tmp/BlockRelayTest
+xcrun swiftc -swift-version 5 -parse-as-library Block/CompanionTransport.swift Block/NearbySession.swift Block/LiveSession.swift Tests/Relay.swift -o /tmp/BlockRelayTest
 /tmp/BlockRelayTest https://your-worker.your-subdomain.workers.dev
 ```
 
@@ -36,3 +36,12 @@ The local tests run two endpoints on the same Mac. They cannot measure NFC detec
 ## Messages recovery
 
 Build 11 uses the system contact picker and Messages. The Worker no longer accepts recovery uploads. The old table and hourly expiry job remain for cleanup of previous records. Friends profile thumbnails are independent of recovery.
+
+
+## Mac emergency requests
+
+A paired Mac posts the active start time and revision to `/v1/release`. D1 stores one request per pair. Replacing the paired Mac or unlinking invalidates it. Requests stop matching after 24 hours and hourly cleanup removes expired rows. No photo, recipient or message content goes to the relay.
+
+During foreground focus the phone listens on its own authenticated channel and checks `/v1/pending-release` on activation, refresh events and periodic recovery. It only accepts a matching start and a revision issued during the current session. The phone remains the writer of session history and the actual unlock state. The Mac retries offline requests while running. An OS-suspended app needs to resume to apply a pending request. Use the iPhone recovery flow if the service is unavailable.
+
+Run `sh Tests/emergency-sync.sh https://your-worker.your-subdomain.workers.dev` from the project root to exercise the iPhone sync client with a disposable pair on your service. This uses a temporary link and substitutes a test model for Screen Time. It checks foreground and resumed requests, stale request handling and the state sent back to the Mac. It never opens Messages.

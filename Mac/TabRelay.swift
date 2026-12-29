@@ -15,10 +15,11 @@ import Darwin
     private var expiry:Task<Void,Never>?
     private var real = Set<String>()
     func supportedSelection(_ domains:Set<String>) -> Set<String> { domains.intersection(Self.supported) }
-    func togglePreview() {
+    func togglePreview(_ domain:String = "youtube.com") {
+        guard real.isEmpty, Self.supported.contains(domain) else { return }
         expiry?.cancel()
         preview.toggle()
-        publish(preview ? ["youtube.com","youtube-nocookie.com","youtu.be"] : real)
+        publish(preview ? Set([domain] + (Rules.aliases[domain] ?? [])) : real)
         if preview {
             expiry = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(30)) } catch { return }

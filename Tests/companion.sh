@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/main.swift"; rmdir "$tmp"' EXIT
 {
-  cat Mac/Rules.swift Mac/LocalDNS.swift Block/CompanionTransport.swift
+  cat Mac/Rules.swift Block/CompanionTransport.swift
   sed -n '/^struct RecoveryContact:/,/^}/p' Block/Model.swift
   echo 'import CryptoKit'
   echo 'import CoreImage.CIFilterBuiltins'
@@ -48,22 +48,17 @@ precondition(RecoveryContact(name:"Invalid",number:"613-555-0100;123") == nil)
 precondition(RecoveryContact(name:"Invalid",number:"6135550100,6135550199") == nil)
 precondition(RecoveryContact(name:"Invalid",number:"9FB5EFADE2") == nil)
 print("QR, contact normalization, domain boundaries and shortcuts passed.")
-let responder = LocalDNS()!
-for short in [[],[1,2,3],[UInt8](repeating:255,count:25)] {
-    precondition(LocalDNS.negativeReply(short) == nil)
-}
-for type in ["A","AAAA","HTTPS"] {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath:"/usr/bin/dig")
-    process.arguments = ["@127.0.0.1","-p",String(responder.port),"+time=1","+tries=1","www.youtube.com.",type]
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    try process.run()
-    process.waitUntilExit()
-    let response = String(decoding:pipe.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
-    guard response.contains("status: NXDOMAIN") else { print(response); exit(1) }
-}
-print("Loopback DNS rejected IPv4, IPv6 and HTTPS lookups without changing system DNS.")
+let request = CompanionState(started:1000,version:6)
+let instant = Date(timeIntervalSince1970:1000.51)
+precondition(request.releases(start:instant,first:5,latest:8))
+precondition(!request.releases(start:instant,first:7,latest:8))
+precondition(!request.releases(start:instant,first:3,latest:5))
+precondition(!request.releases(start:instant+1,first:3,latest:8))
+precondition(!request.releases(start:nil,first:nil,latest:8))
+precondition(CompanionState(started:1000,version:8,firstVersion:4).matchesRelease(request))
+precondition(!CompanionState(started:1000,version:8,firstVersion:8).matchesRelease(request))
+precondition(!CompanionState(version:8).matchesRelease(request))
+print("Mac release, same-second restart, stale, future and ended session checks passed.")
 SWIFT
 } > "$tmp/main.swift"
 xcrun swift "$tmp/main.swift"

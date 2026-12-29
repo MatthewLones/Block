@@ -27,7 +27,7 @@ function connect(key) {
   return ws
 }
 ;(async()=>{
- let a,b
+ let a,b,receiver
  try {
    const offer=await send(phone,'offer')
    const start=await send(mac,'claim',{...offer,nearby:true})
@@ -48,7 +48,23 @@ function connect(key) {
    }
    await send(phone,'publish',{version:2,mode:'Old',started:1})
    assert.equal((await send(mac,'state')).version,4)
+   receiver=connect(phone)
+   assert.equal(await receiver.next(),'ready')
+   const marker={started:Math.floor(Date.now()/1000),version:7}
+   await send(other,'release',marker,409)
+   await send(phone,'release',marker,409)
+   await send(mac,'release',{},400)
+   assert.deepEqual(await send(mac,'release',marker),{ok:true})
+   assert.equal(await receiver.next(),'refresh')
+   const pending=await send(phone,'pending-release')
+   assert.equal(pending.started,marker.started)
+   assert.equal(pending.version,marker.version)
+   assert.deepEqual(await send(other,'pending-release'),{})
+   assert.equal((await send(mac,'state')).version,4)
+   await send(mac,'release',{...marker,version:4},409)
+   console.log('Paired emergency signal, phone refresh, isolation and stale request checks passed.')
    const replacement=await send(other,'claim',{...await send(phone,'offer'),nearby:true})
+   assert.deepEqual(await send(phone,'pending-release'),{})
    assert(replacement.nearbyKey!==start.nearbyKey)
    assert.equal(await a.next(),'refresh')
    await send(mac,'state',{},401)
@@ -58,7 +74,7 @@ function connect(key) {
    await send(other,'state',{},401)
    console.log('Pair isolation, key rotation, stale updates and unlink passed.')
  } finally {
-   a?.terminate();b?.terminate()
+   a?.terminate();b?.terminate();receiver?.terminate()
    await send(phone,'unpair').catch(()=>{})
  }
 })().catch(e=>{console.error(e.message);process.exitCode=1})

@@ -11,11 +11,13 @@ Block uses SwiftUI, Core NFC and Apple's Screen Time APIs. Your iPhone powers a 
 On iPhone choose **Settings → Connect Mac → Get pairing code** between sessions. Enter the 12 characters in Block for Mac within five minutes. A second Mac replaces the first. The Mac receives the current mode and start time. Its apps and sites are a separate list shared across modes. No Friends profile is required.
 
 1. Under **Mac apps**, pick any desktop apps to pause. Leave Zen and other browsers unchecked and **Pause entire browsers** off to keep browsing. The companion reacts when a selected app comes forward.
-2. Under **Browsers**, connect the [test extension](Browser/README.md) in each browser you use. Enable **Open at login** to start Block automatically.
-3. Under **Websites**, select Instagram, X or YouTube for in-page pausing. For other domains and new connections, optionally choose **Enable filter**. Approve the signed network helper in **System Settings → General → Login Items & Extensions**. This requires a Mac administrator.
-4. Play a YouTube video and scan a sticker or paper on iPhone. Check the mode on Mac, switch to an unrelated tab and return. Scan again to release the page. If necessary reopen Block on iPhone and choose **Sync now** on Mac. A running companion keeps its last state when offline. Quitting or unlinking the Mac ends local restrictions. Disable the network helper before removing the app.
+2. Use **Setup guide** to choose your browsers and connect the [test extension](Browser/README.md) in each. Select the sites to pause. **Open at login** keeps Block handy in the menu bar. Close the setup window and click the two bars near the clock to manage it.
+3. Test **Websites → Test** beside Instagram, then open Instagram in a new tab. You should see **Paused by Block**. Choose **End test** to see the site again. No Mac network filter is installed. Only connected browser profiles can pause pages.
+4. Play a YouTube video and scan a sticker or paper on iPhone. Check the mode on Mac, switch to an unrelated tab and return. Scan again to release the page. While offline, a running companion keeps its last state.
 
-The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. DNS filtering by itself needs no Accessibility permission or browser history access. The companion listens for updates while paired and refreshes on wake.
+### Emergency unlock on Mac
+
+Click the menu bar icon during a session and choose **Emergency unlock**. Choose recipients and review a message in Messages, or explicitly confirm a private unlock. The Mac never reads iPhone contacts or selfies. Block relies on the system share result and cannot verify delivery. The Mac releases locally and requests an end to that exact session on the paired iPhone. Keep both devices online and open Block on the phone to finish. If they cannot connect, use the iPhone's own recovery option. Requests expire after 24 hours.
 
 ### Nearby and remote delivery
 
@@ -27,13 +29,13 @@ A paired Mac needs a cloud connection to initialize its receiver on launch. The 
 
 ### Pause open tabs
 
-In **Browsers**, check for **Connected** and use **Test YouTube for 30 seconds** between sessions. The extension pauses ordinary audio and video inside selected pages and leaves browser controls available. On unlock it asks previously playing media to resume. Autoplay policies, site changes or discarded tabs may require manual playback. The extension keeps addresses inside the browser. No macOS Accessibility permission is needed.
+In **Browsers**, check for **Connected** and use **Test YouTube** for a 30-second preview between sessions. The extension pauses ordinary audio and video inside selected pages and leaves browser controls available. On unlock it asks previously playing media to resume. Autoplay policies, site changes or discarded tabs may require manual playback. The extension keeps addresses inside the browser. No macOS Accessibility permission is needed.
 
-Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari supports the optional network filter only. See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
+Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari and browsers without the extension stay unfiltered. See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
 
 ### Building the Mac app
 
-Use the macOS 27.3 SDK or later in Xcode to build for macOS 14 or later after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. The app and both helpers must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
+Use the macOS 27.3 SDK or later in Xcode to build for macOS 14 or later after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before connecting browsers. The app and browser helper should be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
 
 ## Paper instead of a sticker
 
