@@ -2,13 +2,14 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
-// The reader runs on a single utility queue. Stop at the web area. Never
-// collect page text, window titles, typed addresses or background tabs.
+// Read the visible document only. For a blocked YouTube video, look for
+// the player's Pause control. Never collect page text or typed addresses.
 private final class PageReader: @unchecked Sendable {
     struct Result {
         var rect: CGRect?
         var foundPage = false
         var foundAddress = false
+        var video = false
     }
     private var pid: pid_t = 0
     private var page: AXUIElement?
@@ -60,7 +61,91 @@ private final class PageReader: @unchecked Sendable {
         return value as? String
     }
 
-    func read(pid:pid_t, rules:Rules, rescan:Bool) -> Result {
+    // If a browser withholds its web area, only accept the window's committed
+    // document URL. Never infer a URL from typed text or a window title.
+    static func region(window:CGRect, page:CGRect?, zen:Bool) -> CGRect? {
+        let visible = window.intersection(page ?? window)
+        guard !visible.isNull else { return nil }
+        // Preserve the toolbar even when a browser reports its entire window
+        // as the web area. Keep both screen edges reachable for Zen's flyout.
+        let top = max(visible.minY,window.minY + (page == nil ? 104 : 58))
+        let margin:CGFloat = zen ? 12 : 0
+        let left = max(visible.minX,window.minX+margin)
+        let right = min(visible.maxX,window.maxX-margin)
+        guard right-left >= 120, visible.maxY-top >= 90 else { return nil }
+        return CGRect(x:left,y:top,width:right-left,height:visible.maxY-top)
+    }
+    static func isPlayer(_ address:String) -> Bool {
+        guard let url = URL(string:address), url.scheme == "https",
+              let host = url.host?.lowercased(),
+              ["youtube.com","www.youtube.com","m.youtube.com"].contains(host) else { return false }
+        return url.path == "/watch" || url.path.hasPrefix("/shorts/") || url.path.hasPrefix("/live/")
+    }
+    static func pauseLabel(_ label:String?) -> Bool {
+        guard let label else { return false }
+        return ["pause (k)","pause","pause video","pause video (k)"].contains(label.lowercased())
+    }
+    private func children(_ item:AXUIElement,limit:Int = 24) -> [AXUIElement] {
+        var array:CFArray?
+        guard AXUIElementCopyAttributeValues(item,kAXChildrenAttribute as CFString,0,limit,&array) == .success else { return [] }
+        return array as? [AXUIElement] ?? []
+    }
+    // Called only by an explicit button press on the shield. Invoke the
+    // browser's own unmodified Command-T menu item, never a global keystroke.
+    func newTab(_ pid:pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.08)
+        guard let bar = element(app,"AXMenuBar") else { return false }
+        for title in children(bar).prefix(6) {
+            guard let menu = children(title,limit:1).first else { continue }
+            for item in children(menu) {
+                guard (attribute(item,"AXMenuItemCmdChar") as? String)?.lowercased() == "t",
+                      (attribute(item,"AXMenuItemCmdModifiers") as? NSNumber)?.intValue == 0,
+                      attribute(item,"AXEnabled") as? Bool == true,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { continue }
+                return AXUIElementPerformAction(item,kAXPressAction as CFString) == .success
+            }
+        }
+        return false
+    }
+
+    // Bounded, one-shot search for YouTube's player control. Avoid text,
+    // comments, links, nested frames, background tabs and global media keys.
+    func pauseVideo(pid:pid_t, isCurrent: @escaping @Sendable () -> Bool) -> Bool {
+        guard self.pid == pid, let area = page, let current = window,
+              let address = url(area,"AXURL") ?? url(area,"AXDocument"),
+              Self.isPlayer(address) else { return false }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.36
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.08)
+        var stack = Array(children(area).reversed())
+        for _ in 0..<150 {
+            guard isCurrent(), let node = stack.popLast(),
+                  ProcessInfo.processInfo.systemUptime < deadline else { break }
+            let role = attribute(node,"AXRole") as? String
+            if role == "AXButton" {
+                func matches() -> Bool {
+                    let label = attribute(node,"AXDescription") as? String ?? attribute(node,"AXTitle") as? String
+                    guard Self.pauseLabel(label) else { return false }
+                    let classes = attribute(node,"AXDOMClassList") as? [String] ?? []
+                    return classes.contains("ytp-play-button") || label?.lowercased() == "pause (k)"
+                }
+                guard matches(),attribute(node,"AXEnabled") as? Bool == true else { continue }
+                guard element(app,"AXFocusedWindow") == current,
+                      findPage(current) == area,
+                      (url(area,"AXURL") ?? url(area,"AXDocument")) == address,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                      matches(),isCurrent() else { return false }
+                return AXUIElementPerformAction(node,kAXPressAction as CFString) == .success
+            }
+            if ["AXGroup","AXScrollArea","AXUnknown","AXSection","AXLandmark","AXSplitGroup","AXGenericElement"].contains(role ?? "") {
+                stack.append(contentsOf:children(node).reversed())
+            }
+        }
+        return false
+    }
+
+    func read(pid:pid_t, rules:Rules, rescan:Bool, zen:Bool) -> Result {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.09)
         guard let current = element(app,"AXFocusedWindow") ?? element(app,"AXMainWindow"),
@@ -70,19 +155,20 @@ private final class PageReader: @unchecked Sendable {
             window = current
             page = findPage(current)
         }
-        guard let area = page, let frame = bounds(area), let win = bounds(current) else {
-            page = nil
-            return Result()
-        }
-        let address = url(area,"AXURL") ?? url(area,"AXDocument") ?? url(current,"AXDocument")
+        guard let win = bounds(current) else { reset(); return Result() }
+        let frame = page.flatMap { bounds($0) }
+        if frame == nil { page = nil }
+        let document = url(current,"AXDocument") ?? url(current,"AXURL")
+        let address = page.flatMap { url($0,"AXURL") ?? url($0,"AXDocument") } ?? document
         guard let address, let scheme = URL(string:address)?.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else {
             page = nil
-            return Result(foundPage:true)
+            return Result(foundPage:frame != nil)
         }
-        let crop = frame.intersection(win)
-        let show = !crop.isNull && rules.matches(address)
-        return Result(rect:show ? crop : nil,foundPage:true,foundAddress:true)
+        let crop = Self.region(window:win,page:frame,zen:zen)
+        let show = rules.matches(address)
+        return Result(rect:show ? crop : nil,foundPage:frame != nil,foundAddress:true,
+                      video:show && Self.isPlayer(address))
     }
     func reset() { page = nil; window = nil; pid = 0 }
 }
@@ -99,13 +185,51 @@ private final class CoverWindow: NSPanel {
         level = .floating
         collectionBehavior = [.fullScreenAuxiliary,.canJoinAllSpaces,.ignoresCycle,.stationary]
         backgroundColor = NSColor(srgbRed:0.105,green:0.111,blue:0.123,alpha:1)
-        contentView = NSHostingView(rootView: VStack(spacing:12) {
-            Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:92,height:92)
-            Text(preview ? "Shield preview" : "Blocked by Block")
-                .font(.system(size:36,weight:.medium,design:.serif)).foregroundStyle(.white)
-            Text(preview ? "This preview closes automatically." : "Your tab stays open. Scan to unblock.")
-                .font(.system(size:15)).foregroundStyle(Color(red:0.67,green:0.91,blue:0.83))
-        }.frame(maxWidth:.infinity,maxHeight:.infinity))
+        contentView = NSHostingView(rootView:ShieldFace(state:controls,preview:preview))
+    }
+    let controls = ShieldControls()
+}
+
+@MainActor private final class ShieldControls: ObservableObject {
+    @Published var message = ""
+    @Published var video = false
+    var newTab: () -> Void = {}
+    var hide: () -> Void = {}
+    var pause: () -> Void = {}
+}
+
+private struct ShieldFace: View {
+    @ObservedObject var state:ShieldControls
+    let preview:Bool
+    var body:some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let roomy = size.height > 270 && size.width > 370
+            VStack(spacing:roomy ? 15 : 6) {
+                if roomy {
+                    Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:86,height:86)
+                }
+                if size.height > 150 && size.width > 230 {
+                    Text(preview ? "Shield preview" : "Blocked by Block")
+                        .font(.system(size:roomy ? 36 : 21,weight:.medium,design:.serif)).foregroundStyle(.white)
+                }
+                if size.height > 125 {
+                    Text(state.message.isEmpty ? (preview ? "This preview closes automatically." : "Your tab stays open. Scan to unblock.") : state.message)
+                        .font(.system(size:roomy ? 15 : 12)).multilineTextAlignment(.center)
+                        .foregroundStyle(Color(red:0.67,green:0.91,blue:0.83))
+                }
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:12) { actions }
+                    VStack(spacing:4) { actions }
+                }.buttonStyle(.bordered).controlSize(roomy ? .large : .regular)
+                if roomy { Text("⌃ Tab  ·  Switch tabs").font(.callout).foregroundStyle(.secondary) }
+            }.padding(8).frame(width:size.width,height:size.height).preferredColorScheme(.dark)
+        }
+    }
+    @ViewBuilder private var actions:some View {
+        Button("New tab") { state.newTab() }
+        if state.video { Button("Pause video") { state.pause() } }
+        Button("Hide browser") { state.hide() }
     }
 }
 
@@ -124,6 +248,7 @@ private final class CoverWindow: NSPanel {
     private var timer:Timer?
     private var observer:AXObserver?
     private var workspace:[NSObjectProtocol] = []
+    private var pauseTask:Progress?
     private var panel:CoverWindow?
     private var currentPID:pid_t = 0
     private var generation = 0
@@ -237,6 +362,7 @@ private final class CoverWindow: NSPanel {
         delayed?.cancel(); delayed = nil
         pending = false
         currentPID = 0
+        pauseTask?.cancel(); pauseTask = nil
         panel?.orderOut(nil); panel = nil
         queue.async { [reader] in reader.reset() }
     }
@@ -293,8 +419,9 @@ private final class CoverWindow: NSPanel {
         var target = rules
         if testing { target.domains = ["example.org"] }
         let snapshot = target
+        let zen = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.zen-browser.zen"
         queue.async { [weak self,reader] in
-            let result = reader.read(pid:pid,rules:snapshot,rescan:rescan)
+            let result = reader.read(pid:pid,rules:snapshot,rescan:rescan,zen:zen)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.busy = false
@@ -302,6 +429,41 @@ private final class CoverWindow: NSPanel {
                     self.display(result)
                 }
                 if self.pending { self.pending = false; self.inspect(rescan:true) }
+            }
+        }
+    }
+    private func bind(_ cover:CoverWindow) {
+        let pid = currentPID
+        cover.controls.hide = { [weak self] in
+            guard self?.currentPID == pid, let app = NSWorkspace.shared.frontmostApplication,
+                  app.processIdentifier == pid else { return }
+            _ = app.hide()
+        }
+        cover.controls.newTab = { [weak self, weak cover] in
+            guard let self,self.currentPID == pid else { return }
+            self.queue.async { [weak self,weak cover,reader] in
+                let opened = reader.newTab(pid)
+                DispatchQueue.main.async { [weak self,weak cover] in
+                    guard let self,let cover,self.panel === cover else { return }
+                    if !opened { cover.controls.message = "Press ⌘T for a new tab or ⌃Tab to switch." }
+                    self.changed()
+                }
+            }
+        }
+        cover.controls.pause = { [weak self, weak cover] in
+            guard let self,let cover,self.panel === cover,self.currentPID == pid,
+                  !self.testing,self.session,cover.controls.video else { return }
+            self.pauseTask?.cancel()
+            cover.controls.message = "Looking for YouTube’s pause button…"
+            let job = Progress(totalUnitCount:1)
+            self.pauseTask = job
+            self.queue.async { [weak self,weak cover,reader] in
+                let sent = reader.pauseVideo(pid:pid) { !job.isCancelled }
+                DispatchQueue.main.async { [weak self,weak cover] in
+                    guard let self,let cover,self.panel === cover,!job.isCancelled else { return }
+                    cover.controls.message = sent ? "Pause requested. Press play after unblocking." :
+                        "Couldn’t confirm a pause. Audio may continue."
+                }
             }
         }
     }
@@ -313,12 +475,22 @@ private final class CoverWindow: NSPanel {
             if message != testResult { testResult = message }
         }
         guard let rect = result.rect, let main = NSScreen.screens.first else {
+            pauseTask?.cancel(); pauseTask = nil
             panel?.orderOut(nil); panel = nil
             return
         }
         let bounds = NSRect(x:rect.minX,y:main.frame.maxY-rect.maxY,width:rect.width,height:rect.height).integral
         let cover = panel ?? CoverWindow(preview:testing)
-        panel = cover
+        if panel == nil {
+            panel = cover
+            bind(cover)
+        }
+        if cover.controls.video != result.video {
+            pauseTask?.cancel()
+            cover.controls.video = result.video
+            cover.controls.message = ""
+            if result.video { cover.controls.pause() }
+        }
         if cover.frame != bounds { cover.setFrame(bounds,display:true) }
         if !cover.isVisible { cover.orderFrontRegardless() }
     }

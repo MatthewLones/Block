@@ -31,7 +31,9 @@ Block for Mac includes a native cover for the front browser. Under **Websites �
 
 Pick **Test shield → Zen** between focus sessions to open example.org for a 25-second test. Try switching tabs and returning. The preview leaves your focus state, DNS settings and existing tabs untouched. Close the example tab when done. Use the same test for any installed HTTPS browser.
 
-During focus, the shield checks the front browser's visible page through macOS Accessibility. It needs the browser to expose a readable web area and page address. The address is matched locally without saving it. The shield covers the page and consumes clicks. It leaves browser navigation available. Keyboard shortcuts, background playback, picture-in-picture, other windows and split views may still expose content. A page can also change itself or be discarded by the browser. The shield does not close, reload or snapshot tabs, inspect page text or send global media keys.
+During focus, Block checks the front browser's visible page through macOS Accessibility. It tries the window’s document address when a web area is unavailable. Block matches the address locally, leaves room for navigation and offers **New tab** and **Hide browser**. Use ⌘T or Control-Tab if the browser doesn’t expose its menu commands. The cover never closes, reloads or snapshots a page. The site may still expire or the browser may discard the tab.
+
+On supported YouTube pages the shield looks for the visible player’s Pause button once and lets you retry. It checks button labels locally, never sends a global play/pause command and leaves playback under your control on unlock. Hidden controls, localized buttons, background tabs, picture-in-picture and split views can defeat this. Verify with an actual playing video before relying on it. A successful example.org preview tests the cover only.
 
 There is no browser polling outside focus or a requested preview. During a session the companion listens for browser activation, coalesces changes and checks for missed updates every 1.5 seconds only while a supported browser is frontmost. The shield checks the front browser immediately when a focus change arrives.
 

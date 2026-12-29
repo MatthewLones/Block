@@ -423,7 +423,7 @@ private struct WebsiteRules: View {
                             .tint(mint).disabled(active || shield.testing)
                     }
                 }
-                Text("Checks the front browser’s page locally during focus. Covers matching pages without closing tabs or saving history.")
+                Text("Covers the current page without closing tabs. On YouTube, Block tries to pause the visible player.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if let hint = shield.accessHint {
                     Text(hint).font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
@@ -471,7 +471,7 @@ private struct WebsiteRules: View {
                         }.padding(.vertical,3)
                     }
                 }.disabled(active)
-                Text("The shield needs a readable page address. Background audio can continue. Private DNS or a proxy can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Needs a readable page address. Hidden controls or background tabs can leave audio playing. Private DNS or a proxy can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.onAppear { filter.refresh(); shield.refreshTrust() }
         .task(id:filter.status) {
