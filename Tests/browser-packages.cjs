@@ -16,7 +16,7 @@ function event() {
 async function check(family) {
   const dir = root+"/"+family;
   const gecko = family === "Zen";
-  const files = ["background.js","icon.png","manifest.json","pause.js"];
+  const files = ["background.js","icon.png","manifest.json","panel.css","panel.html","panel.js","pause.js"];
   const unzip = (...args) => execFileSync("unzip",args);
   assert.deepEqual(unzip("-Z1",dir+".zip").toString().trim().split("\n").sort(),files);
   for (const f of files) assert(unzip("-p",dir+".zip",f).equals(fs.readFileSync(dir+"/"+f)));
@@ -65,11 +65,16 @@ async function check(family) {
     await runtime.onConnect.emit({name:"block-tab",sender:{url},onMessage:event(),onDisconnect:event(),
       postMessage(msg){assert.deepEqual(Object.keys(msg).sort(),["paused","resume"]);deliveries.push(msg.paused)}});
   }
+  const updates = [];
+  await runtime.onConnect.emit({name:"connection-panel",onDisconnect:event(),postMessage(m){updates.push(JSON.stringify(m))}});
+  assert.equal(updates.at(-1),JSON.stringify({online:false,active:false}));
   deliveries.length=0;
   await host.onMessage.emit({blocked:sites});
   assert.deepEqual(deliveries,sites.map(()=>true));
+  assert.equal(updates.at(-1),JSON.stringify({online:true,active:true}));
   await host.onDisconnect.emit();
   assert.equal(badges.at(-1),"!");
+  assert.equal(updates.at(-1),JSON.stringify({online:false,active:false}));
   assert.deepEqual(deliveries.slice(sites.length),sites.map(()=>false));
   retry();
   assert.equal(connections,2);

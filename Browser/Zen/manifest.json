@@ -1,12 +1,12 @@
 {
   "manifest_version": 2,
   "name": "Block \u2014 Pause tabs",
-  "version": "0.2.0",
-  "description": "Pause open pages during a Block session. Keep tabs and playback positions in place.",
+  "version": "0.3.0",
+  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires the companion app for Mac.",
   "browser_specific_settings": {
     "gecko": {
       "id": "tabs@blockfocus.app",
-      "strict_min_version": "140.0",
+      "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": [
           "none"
@@ -51,6 +51,7 @@
   ],
   "browser_action": {
     "default_icon": "icon.png",
-    "default_title": "Block \u00b7 Connecting"
+    "default_title": "Block \u00b7 Connecting",
+    "default_popup": "panel.html"
   }
 }

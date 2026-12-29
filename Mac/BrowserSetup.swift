@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SafariServices
 import ServiceManagement
 
 struct BrowserOption: Identifiable {
@@ -8,11 +9,22 @@ struct BrowserOption: Identifiable {
     let url:URL
     let folder:String?
     var gecko:Bool { folder == "Mozilla" }
-    var edge:Bool { id == "com.microsoft.edgemac" }
+    var edge:Bool { id == "com.microsoft.edgemac" || id.hasPrefix("com.microsoft.edgemac.") }
+    var safari:Bool { id == "com.apple.Safari" && SafariLink.bundled }
+    var supported:Bool { folder != nil || safari }
+    var pilot:Bool { !["app.zen-browser.zen","org.mozilla.firefox","com.google.Chrome","org.chromium.Chromium","com.microsoft.edgemac","com.brave.Browser"].contains(id) }
     static let engines = [
         "app.zen-browser.zen":"Mozilla", "org.mozilla.firefox":"Mozilla",
         "com.google.Chrome":"Google/Chrome","org.chromium.Chromium":"Chromium",
-        "com.microsoft.edgemac":"Microsoft Edge","com.brave.Browser":"BraveSoftware/Brave-Browser"
+        "com.microsoft.edgemac":"Microsoft Edge","com.brave.Browser":"BraveSoftware/Brave-Browser",
+        "org.mozilla.firefoxdeveloperedition":"Mozilla","org.mozilla.nightly":"Mozilla",
+        "net.librewolf.librewolf":"Mozilla","org.mozilla.floorp":"Mozilla",
+        "com.vivaldi.Vivaldi":"Vivaldi","company.thebrowser.Browser":"Google/Chrome",
+        "company.thebrowser.dia":"Dia/User Data","com.operasoftware.Opera":"Google/Chrome",
+        "com.google.Chrome.beta":"Google/Chrome Beta","com.google.Chrome.dev":"Google/Chrome Dev",
+        "com.google.Chrome.canary":"Google/Chrome Canary",
+        "com.microsoft.edgemac.Beta":"Microsoft Edge Beta","com.microsoft.edgemac.Dev":"Microsoft Edge Dev",
+        "com.microsoft.edgemac.Canary":"Microsoft Edge Canary"
     ]
     static func installed() -> [Self] {
         let workspace = NSWorkspace.shared
@@ -23,7 +35,7 @@ struct BrowserOption: Identifiable {
             guard let id = Bundle(url:url)?.bundleIdentifier, seen.insert(id).inserted else { return nil }
             return Self(id:id,name:url.deletingPathExtension().lastPathComponent,url:url,folder:engines[id])
         }.sorted {
-            if ($0.folder == nil) != ($1.folder == nil) { return $0.folder != nil }
+            if $0.supported != $1.supported { return $0.supported }
             if ($0.id == "app.zen-browser.zen") != ($1.id == "app.zen-browser.zen") { return $0.id == "app.zen-browser.zen" }
             return $0.name < $1.name
         }
@@ -93,6 +105,13 @@ struct BrowserOption: Identifiable {
     func connect(_ item:BrowserOption) {
         error = nil
         do {
+            if item.safari {
+                SFSafariApplication.showPreferencesForExtension(withIdentifier:SafariLink.id) { [weak self] failure in
+                    guard failure != nil else { return }
+                    Task { @MainActor in self?.error = "Open Safari → Settings → Extensions and enable Pause Tabs." }
+                }
+                return
+            }
             try item.register()
             refresh()
             guard let url = item.store else { guide = item; return }

@@ -1,6 +1,27 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")/.."
+# A listing must match the native host origin. Never ship a test ID by
+# accident when one store has approved a package ahead of the other.
+for kind in Chrome Edge; do
+  idKey="${kind}ExtensionID"
+  listingKey="${kind}Listing"
+  extensionID=${(P)idKey:-}
+  listing=${(P)listingKey:-}
+  if [[ -n "$listing" || -n "$extensionID" ]]; then
+    if [[ "$kind" == Chrome ]]; then
+      prefix='https://chromewebstore.google.com/detail/'
+    else
+      prefix='https://microsoftedge.microsoft.com/addons/detail/'
+    fi
+    [[ "$extensionID" =~ '^[a-p]{32}$' && "$listing" == "$prefix"* && "${listing%/}" == *"/$extensionID" ]] || {
+      echo "$kind requires a matching approved store URL and 32-character ID." >&2; exit 1
+    }
+  fi
+done
+[[ -z "${FirefoxListing:-}" || "$FirefoxListing" == https://addons.mozilla.org/*/firefox/addon/* || "$FirefoxListing" == https://addons.mozilla.org/firefox/addon/* ]] || {
+  echo 'Expected a Mozilla Add-ons listing.' >&2; exit 1
+}
 dest=${1:-"$PWD/build/Block for Mac.app"}
 out="$dest/Contents"
 mkdir -p "$out/MacOS" "$out/Resources"
@@ -25,7 +46,15 @@ for var in FirefoxListing ChromeListing EdgeListing ChromeExtensionID EdgeExtens
 done
 xcrun clang -mmacosx-version-min=14.0 -O2 -Wall -Werror Browser/TabBridge.c -o "$out/MacOS/BlockTabs"
 codesign --force --identifier app.blockfocus.tabs --sign "${BLOCK_SIGN_ID:--}" --options runtime "$out/MacOS/BlockTabs"
+appflags=()
+if [[ "${BLOCK_SAFARI:-0}" == 1 ]]; then
+  zsh Browser/Safari/build.sh "$out" "$tmp"
+  appflags=(--entitlements "$tmp/app.entitlements")
+elif [[ -d "$out/PlugIns/PauseTabs.appex" ]]; then
+  echo "Use a separate output directory for non-Safari builds." >&2
+  exit 1
+fi
 args=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" -j 1 -O Mac/Rules.swift)
-xcrun swiftc "${args[@]}" Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/BlockMac.swift Block/LiveSession.swift Block/CompanionTransport.swift Block/NearbySession.swift -o "$out/MacOS/BlockMac"
-codesign --force --sign "${BLOCK_SIGN_ID:--}" --options runtime "$dest"
+xcrun swiftc "${args[@]}" Mac/BrowserSetup.swift Mac/TabRelay.swift Mac/SafariLink.swift Browser/Safari/State.swift Mac/BlockMac.swift Block/LiveSession.swift Block/CompanionTransport.swift Block/NearbySession.swift -o "$out/MacOS/BlockMac"
+codesign --force --sign "${BLOCK_SIGN_ID:--}" --options runtime "${appflags[@]}" "$dest"
 codesign --verify --strict --deep "$dest"

@@ -502,12 +502,13 @@ private struct MainScreen:View {
     @State private var search = ""
     @State private var disconnecting = false
     @State private var onboarding = false
+    @State private var browserTrial = false
     @State private var chosen = Set<String>()
     @State private var step = 0
     @State private var testing = "youtube.com"
     private let sections = ["Browsers","Websites","Mac apps","Settings"]
     private let names = ["instagram.com":"Instagram","youtube.com":"YouTube","x.com":"X"]
-    private var supported:[BrowserOption] { setup.options.filter { $0.folder != nil } }
+    private var supported:[BrowserOption] { setup.options.filter { $0.supported } }
     private var caption:Font { .system(size:12,weight:.medium) }
     private func title(_ text:String) -> some View {
         Text(text).font(.system(size:27,weight:.medium,design:.serif)).tracking(-0.6)
@@ -517,7 +518,12 @@ private struct MainScreen:View {
             HStack {
                 Brand()
                 Spacer()
-                if state.paired && onboarding {
+                if browserTrial && !state.paired {
+                    Button("Back to pairing") {
+                        if relay.preview { relay.togglePreview() }
+                        browserTrial = false
+                    }.buttonStyle(CapsuleAction())
+                } else if state.paired && onboarding {
                     Button("Finish later") { onboarding = false }.buttonStyle(.plain).foregroundStyle(.secondary)
                 } else if state.active {
                     Button("Emergency unlock") { state.showEmergency = true }.buttonStyle(CapsuleAction())
@@ -525,7 +531,12 @@ private struct MainScreen:View {
                     Button("Setup guide") { startGuide() }.buttonStyle(CapsuleAction())
                 }
             }
-            if !state.paired { pairing }
+            if browserTrial && !state.paired {
+                title("Try it in your browser")
+                Text("Connect the extension, open YouTube, then start a 30-second test. No phone or tag required.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                browsers
+            } else if !state.paired { pairing }
             else if onboarding && !state.active { guideFlow }
             else {
                 FocusCard(state:state,relay:relay)
@@ -585,6 +596,8 @@ private struct MainScreen:View {
             Button { Task { await state.pair(code); if state.paired { code = ""; startGuide() } } } label: {
                 Text(state.busy ? "Connecting…" : "Connect Mac").frame(maxWidth:.infinity,minHeight:45)
             }.buttonStyle(CapsuleAction(primary:true)).disabled(code.count != 12 || state.busy)
+            Button("Try browser blocking first") { browserTrial = true }
+                .buttonStyle(.plain).foregroundStyle(mint).disabled(state.busy)
             Spacer()
         }.padding(.horizontal,24)
     }
@@ -607,8 +620,8 @@ private struct MainScreen:View {
                         ForEach(supported.filter { step == 0 || chosen.contains($0.id) }) { item in
                             browserRow(item, choosing:step == 0)
                         }
-                        if step == 0 && setup.options.contains(where:{$0.folder == nil}) {
-                            Text("Safari and other unlisted browsers don’t have an extension yet.").foregroundStyle(.secondary).font(.callout).padding(.top,12)
+                        if step == 0 && setup.options.contains(where:{!$0.supported}) {
+                            Text("Unlisted browsers don’t have an extension in this build.").foregroundStyle(.secondary).font(.callout).padding(.top,12)
                         }
                     }.surface(12)
                 }
@@ -631,7 +644,9 @@ private struct MainScreen:View {
                 Text(browser.name).font(.system(size:14,weight:.semibold))
                 if state.rules.apps.contains(browser.id) || state.rules.browsers { Text("Whole browser paused during focus").font(caption).foregroundStyle(.orange) }
                 else if live { Text("Connected").foregroundStyle(mint).font(caption) }
-                else if browser.folder == nil { Text("Extension unavailable").foregroundStyle(.secondary).font(caption) }
+                else if !browser.supported { Text("Extension unavailable").foregroundStyle(.secondary).font(caption) }
+                else if browser.safari { Text("Enable in Safari · Preview").foregroundStyle(.secondary).font(caption) }
+                else if browser.pilot { Text("Preview · Verify with a test tab").foregroundStyle(.secondary).font(caption) }
                 else if browser.registered { Text("Waiting for extension").foregroundStyle(.secondary).font(caption) }
             }
             Spacer()
@@ -641,7 +656,7 @@ private struct MainScreen:View {
                 }.buttonStyle(.plain).accessibilityLabel("Select " + browser.name)
             } else if live {
                 Image(systemName:"checkmark.circle.fill").font(.title3).foregroundStyle(mint).padding(.trailing,7)
-            } else if browser.folder != nil {
+            } else if browser.supported {
                 Button(browser.registered ? "Set up" : "Connect") { setup.connect(browser) }
                     .buttonStyle(CapsuleAction()).disabled(state.active)
             }

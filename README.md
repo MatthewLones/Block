@@ -31,7 +31,7 @@ A paired Mac needs a cloud connection to initialize its receiver on launch. The 
 
 In **Browsers**, check for **Connected** and use **Test YouTube** for a 30-second preview between sessions. The extension pauses ordinary audio and video inside selected pages and leaves browser controls available. On unlock it asks previously playing media to resume. Autoplay policies, site changes or discarded tabs may require manual playback. The extension keeps addresses inside the browser. No macOS Accessibility permission is needed.
 
-Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari and browsers without the extension stay unfiltered. See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
+Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari support is a separate optional development build. Browsers without the extension stay unfiltered. See [publishing and QA](Browser/Publishing.md). See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
 
 ### Building the Mac app
 

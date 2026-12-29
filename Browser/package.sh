@@ -6,7 +6,7 @@ dest=$(cd "$dest" && pwd)
 cd "$(dirname "$0")"
 for family in Zen Chromium; do
   mkdir -p "$dest/$family"
-  cp Zen/background.js Zen/icon.png Zen/pause.js "$family/manifest.json" "$dest/$family/"
+  cp Zen/panel.html Zen/panel.js Zen/panel.css Zen/background.js Zen/icon.png Zen/pause.js "$family/manifest.json" "$dest/$family/"
   rm -f "$dest/$family.zip"
-  (cd "$dest/$family" && zip -q -X "$dest/$family.zip" manifest.json background.js icon.png pause.js)
+  (cd "$dest/$family" && zip -q -X "$dest/$family.zip" manifest.json background.js icon.png pause.js panel.html panel.js panel.css)
 done

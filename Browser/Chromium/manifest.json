@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Block \u2014 Pause tabs",
-  "version": "0.2.0",
-  "description": "Pause open pages during a Block session. Keep tabs and playback positions in place.",
+  "version": "0.3.0",
+  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires the companion app for Mac.",
   "icons": {
     "128": "icon.png"
   },
@@ -32,7 +32,8 @@
   ],
   "action": {
     "default_icon": "icon.png",
-    "default_title": "Block \u00b7 Connecting"
+    "default_title": "Block \u00b7 Connecting",
+    "default_popup": "panel.html"
   },
   "host_permissions": [
     "*://*.instagram.com/*",
@@ -42,5 +43,6 @@
     "*://*.youtube-nocookie.com/*",
     "*://*.youtu.be/*"
   ],
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzY+sgbhkjZ9zuCsuoAwV9UOGyqrNECYrmjtGCJbACSYBkLeaXvyrvAm0b8a6jeCP+0wAnqM9PnL83HcK2xlUFQQROZXGyFmR0kRdM1ShZ7Z6XqN6Yse01qsPXmWC9U/cIiKwqm+kDVXzbgIyy9mvsyK9E0QGLelYON4qFp6DO7tIUE+wKB195QsC5oeIPIWJy7ORoO6rMDXXlPKM1TQSXc4X2LxTdIbUZ0NQ4lOwkLYphBDMCtIrGYFYgsGESSeqUi5AucZvtd0uPsKFSTAyxICpZVg8J56QwAHPgYvAHLJi8wQLcdpdIMs+O8G6gec61t/WBBpWy9IhvXnXpRc+6QIDAQAB"
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzY+sgbhkjZ9zuCsuoAwV9UOGyqrNECYrmjtGCJbACSYBkLeaXvyrvAm0b8a6jeCP+0wAnqM9PnL83HcK2xlUFQQROZXGyFmR0kRdM1ShZ7Z6XqN6Yse01qsPXmWC9U/cIiKwqm+kDVXzbgIyy9mvsyK9E0QGLelYON4qFp6DO7tIUE+wKB195QsC5oeIPIWJy7ORoO6rMDXXlPKM1TQSXc4X2LxTdIbUZ0NQ4lOwkLYphBDMCtIrGYFYgsGESSeqUi5AucZvtd0uPsKFSTAyxICpZVg8J56QwAHPgYvAHLJi8wQLcdpdIMs+O8G6gec61t/WBBpWy9IhvXnXpRc+6QIDAQAB",
+  "minimum_chrome_version": "105"
 }

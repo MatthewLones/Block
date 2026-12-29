@@ -8,11 +8,11 @@ Before replacing a build with the optional network helper, open its Websites tab
 
 ## Try a local build
 
-1. Build the Mac app as described in the [project README](../README.md) and move it to Applications. Pair your iPhone.
+1. Build the Mac app as described in the [project README](../README.md) and move it to Applications. Pair your iPhone or choose **Try browser blocking first** for a local test.
 2. In **Browsers**, click **Connect** for each browser. This registers the local connector in your user account. Follow the instructions to install the extension in the browser profile you use.
-   - **Zen or Firefox 140+** — Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select `Zen/manifest.json`. Repeat after a browser restart. The files are inside the app under `Contents/Resources/Extensions`. Use **Copy path** and ⇧⌘G in the file picker.
+   - **Zen or Firefox 142+** — Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select `Zen/manifest.json`. Repeat after a browser restart. The files are inside the app under `Contents/Resources/Extensions`. Use **Copy path** and ⇧⌘G in the file picker.
    - **Chrome, Chromium, Brave or Edge** — Open `chrome://extensions` or `edge://extensions`, enable developer mode and load the **Chromium** folder from the built app. The source manifest alone is insufficient.
-   - **Safari and other browsers** — No website restrictions apply without a compatible extension.
+   - **Safari** — Use a Safari-enabled build, choose Connect and grant access to the listed sites in Safari Settings. Refresh existing tabs once after enabling. See [release preparation](Publishing.md) for preview limitations.
 3. Wait for **Connected** beside the browser. Start a YouTube video, leave a second video paused and open an unrelated site. Click **Test YouTube**. Switch tabs, check the unchanged timestamps and try **End test**. The test affects every connected browser and leaves phone state alone. A real session takes priority.
 4. Under **Websites**, choose which sites a phone scan should pause. Leave the browser itself unchecked in **Mac apps**. Scan, switch tabs and scan again. Test both nearby delivery and the cloud fallback before relying on a new release.
 
@@ -40,4 +40,4 @@ sh Tests/tab-bridge.sh
 sh Tests/companion.sh
 ```
 
-The two ZIPs are development packages. For consumer distribution obtain a signed Mozilla add-on and official Chrome and Edge listings. Configure the Mac build with the approved HTTPS listing URLs in **FirefoxListing**, **ChromeListing** and **EdgeListing**, plus the matching **ChromeExtensionID** and **EdgeExtensionID**. The unpacked development ID is for testing only. Keep the Gecko ID in sync with its native registration. Verify installation from each actual listing, browser relaunch, login, sleep, offline recovery, permissions and uninstall. Sign the Mac app and its native host for distribution and notarize the app before public release.
+The two ZIPs are development packages. Use [release preparation](Publishing.md) for the three separate store archives, Safari builds and an unpaired reviewer test. For consumer distribution obtain a signed Mozilla add-on and official Chrome and Edge listings. Configure the Mac build with the approved HTTPS listing URLs in **FirefoxListing**, **ChromeListing** and **EdgeListing**, plus the matching **ChromeExtensionID** and **EdgeExtensionID**. The unpacked development ID is for testing only. Keep the Gecko ID in sync with its native registration. Verify installation from each actual listing, browser relaunch, login, sleep, offline recovery, permissions and uninstall. Sign the Mac app and its native host for distribution and notarize the app before public release.

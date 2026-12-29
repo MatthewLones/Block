@@ -8,6 +8,15 @@ import Darwin
     static let supported:Set<String> = ["youtube.com","youtube-nocookie.com","youtu.be","instagram.com","x.com","twitter.com"]
     @Published private(set) var browsers = Set<String>()
     @Published private(set) var problem:String?
+    #if !RELAY_TEST
+    private let safari = SafariLink()
+    #endif
+    private var safariConnected = false
+    private func refreshBrowsers() {
+        var next = Set(identities.values)
+        if safariConnected { next.insert("com.apple.Safari") }
+        if browsers != next { browsers = next }
+    }
     private var listener: DispatchSourceRead?
     private var clients = [Int32:DispatchSourceRead]()
     private var identities = [Int32:String]()
@@ -31,6 +40,13 @@ import Darwin
     private let path: String
     init(directory:URL = URL.applicationSupportDirectory.appending(path:"BlockCompanion")) {
         path = directory.appending(path:"tabs.sock").path
+        #if !RELAY_TEST
+        safari.onChange = { [weak self] live in
+            self?.safariConnected = live
+            self?.refreshBrowsers()
+        }
+        safari.start()
+        #endif
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             let attrs = try FileManager.default.attributesOfItem(atPath:directory.path)
@@ -99,13 +115,13 @@ import Darwin
         var pid:pid_t = 0
         guard identities[fd] == nil, Darwin.read(fd,&pid,4) == 4, pid > 0 else { drop(fd); return }
         identities[fd] = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? "other"
-        browsers = Set(identities.values)
+        refreshBrowsers()
         send(fd)
     }
     private func drop(_ fd:Int32) {
         clients.removeValue(forKey:fd)?.cancel()
         identities.removeValue(forKey:fd)
-        browsers = Set(identities.values)
+        refreshBrowsers()
     }
     func update(_ domains:Set<String>) {
         real = supportedSelection(domains)
@@ -116,6 +132,9 @@ import Darwin
     private func publish(_ next:Set<String>) {
         guard next != blocked else { return }
         blocked = next
+        #if !RELAY_TEST
+        safari.update(next)
+        #endif
         for fd in Array(identities.keys) { send(fd) }
     }
     private func send(_ fd:Int32) {
