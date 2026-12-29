@@ -17,6 +17,8 @@ On iPhone choose **Settings → Connect Mac → Get pairing code** between sessi
 
 The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. No Accessibility permission or browser history access is needed. The companion polls about every 18 seconds while paired, retries more slowly offline and refreshes on wake.
 
+To cover already-open pages and pause media without closing tabs, see the optional [Zen test add-on](Browser/README.md). It supports Instagram, X and YouTube.
+
 Build on macOS 14 or later with Xcode after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. Both executables must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
 
 ## Paper instead of a sticker

@@ -1,0 +1,7 @@
+{
+  "name": "app.blockfocus.tabs",
+  "description": "Block focus status for Zen",
+  "path": "",
+  "type": "stdio",
+  "allowed_extensions": ["tabs@blockfocus.app"]
+}
