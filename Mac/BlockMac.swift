@@ -158,6 +158,9 @@ private struct MacApp: Identifiable {
         guard let key = token, !checking else { return }
         checking = true
         defer { checking = false }
+        // Approval can change in Settings while Block stays in the background.
+        // Reuse the normal sync cycle, including manual refresh, while waiting.
+        if filter.status == .requiresApproval { filter.refresh() }
         do {
             let data = try await CompanionTransport.call("state", token:key)
             guard key == token else { return }
@@ -193,6 +196,15 @@ private struct MacApp: Identifiable {
 
 @main struct BlockMac: App {
     @StateObject private var state = Companion()
+    init() {
+        if CommandLine.arguments.contains("--filter-status") {
+            let bundled = FilterClient.hasHelper(in: Bundle.main.bundleURL)
+            let signed = FilterIdentity.requirement(FilterIdentity.label) != nil
+            let status = FilterClient().status
+            print("helper=\(bundled) signed=\(signed) status=\(status.rawValue) needsRegistration=\(FilterClient.needsRegistration(status))")
+            exit(0)
+        }
+    }
     var body: some Scene {
         Window("Block for Mac", id:"main") {
             MainScreen(state:state).frame(width:480,height:610)
@@ -223,7 +235,7 @@ private struct MainScreen: View {
     @ObservedObject var state: Companion
     @State private var code = ""
     @State private var search = ""
-    @State private var sites = false
+    @AppStorage("showWebsites") private var sites = false
     @State private var disconnecting = false
     private var heading: Font { .system(size:34,weight:.medium,design:.serif) }
     var body: some View {
@@ -315,7 +327,7 @@ private struct WebsiteRules: View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
-                    Label(filter.filtering ? "Filtering websites" : filter.status == .enabled ? "Website filter ready" : "Website filter off",systemImage:"globe")
+                    Label(filter.filtering ? "Filtering websites" : filter.status == .requiresApproval ? "Approval needed" : filter.status == .enabled ? "Website filter ready" : "Website filter off",systemImage:"globe")
                         .font(.headline).foregroundStyle(mint)
                     Spacer()
                     if filter.status == .enabled {
@@ -354,6 +366,15 @@ private struct WebsiteRules: View {
                 Text("Cached pages may still load. Browsers with their own DNS or a proxy can bypass this filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.onAppear { filter.refresh() }
+        .task(id:filter.status) {
+            guard filter.status == .requiresApproval else { return }
+            // Keep the visible setup screen in sync during the Settings handoff.
+            for _ in 0..<15 {
+                do { try await Task.sleep(for:.seconds(2)) } catch { return }
+                guard !Task.isCancelled, filter.status == .requiresApproval else { return }
+                filter.refresh()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh() }
     }
     private func add() {

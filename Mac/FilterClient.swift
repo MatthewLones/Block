@@ -2,7 +2,15 @@ import AppKit
 import ServiceManagement
 
 @MainActor final class FilterClient: ObservableObject {
-    private let service = SMAppService.daemon(plistName:FilterIdentity.label + ".plist")
+    private static let plistName = FilterIdentity.label + ".plist"
+    private var service: SMAppService { .daemon(plistName: Self.plistName) }
+    static func hasHelper(in bundle: URL) -> Bool {
+        let contents = bundle.appendingPathComponent("Contents")
+        let plist = contents.appendingPathComponent("Library/LaunchDaemons/" + plistName)
+        let executable = contents.appendingPathComponent("MacOS/BlockSiteFilter")
+        return FileManager.default.isReadableFile(atPath: plist.path)
+            && FileManager.default.isExecutableFile(atPath: executable.path)
+    }
     private var connection:NSXPCConnection?
     private var desired = [String]()
     private var revision = 0
@@ -11,15 +19,40 @@ import ServiceManagement
     @Published private(set) var error:String?
     init() { status = service.status }
 
+    // A bundled daemon can have no background-items record on first use.
+    // Only an explicit Enable action should attempt registration.
+    static func needsRegistration(_ status: SMAppService.Status) -> Bool {
+        status == .notRegistered || status == .notFound
+    }
+
     func enable() {
         error = nil
-        do {
-            if service.status == .notRegistered { try service.register() }
-            refresh()
-            if status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            if status == .notFound { error = "Reinstall Block for Mac in Applications." }
-        } catch {
-            self.error = "Couldn’t register the filter. Move Block to Applications and try again. (\((error as NSError).code))"
+        refresh()
+        if Self.needsRegistration(status) {
+            guard Self.hasHelper(in: Bundle.main.bundleURL) else {
+                error = "The website helper is missing from this copy of Block. Install the complete Mac app."
+                return
+            }
+            guard FilterIdentity.requirement(FilterIdentity.label) != nil else {
+                error = "The website filter needs a signed build."
+                return
+            }
+            do {
+                try service.register()
+                refresh()
+            } catch {
+                refresh()
+                if Self.needsRegistration(status) {
+                    let reason = error as NSError
+                    self.error = "Couldn’t register the filter. \(reason.localizedDescription) (\(reason.domain) \(reason.code))"
+                    return
+                }
+            }
+        }
+        if status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        } else if status != .enabled {
+            error = "macOS hasn’t confirmed registration. Try Enable filter again."
         }
     }
     func disable() async {
@@ -32,6 +65,7 @@ import ServiceManagement
         let current = service.status
         if status != current {
             status = current
+            error = nil
             if current != .enabled { close() }
         }
         if current == .enabled && !desired.isEmpty && connection == nil { apply() }
