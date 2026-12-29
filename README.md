@@ -11,9 +11,9 @@ Block uses SwiftUI, Core NFC and Apple's Screen Time APIs. Your iPhone powers a 
 On iPhone choose **Settings → Connect Mac → Get pairing code** between sessions. Enter the 12 characters in Block for Mac within five minutes. A second Mac replaces the first. The Mac receives the current mode and start time. Its apps and sites are a separate list shared across modes. No Friends profile is required.
 
 1. Under **Mac apps**, pick any desktop apps to pause. Leave Zen and other browsers unchecked and **Pause entire browsers** off to keep browsing. The companion reacts when a selected app comes forward.
-2. Under **Websites**, add Instagram, X or YouTube with the shortcuts or enter a domain. Select **Enable filter** and approve the signed helper in **System Settings → General → Login Items & Extensions**. This needs a Mac administrator. Keep Block running in the menu bar.
-3. Scan a sticker or paper on iPhone. Watch for the mode on Mac. **Connected · Live** indicates an open cloud channel. Test a new request to a selected site and an unrelated site in Zen, Safari and Chrome. A blocked site should fail to load while the browser stays open. The iPhone displays the Block shield.
-4. Scan again. If necessary reopen Block on iPhone and choose **Sync now** on Mac. While disconnected a running companion keeps its last state. Quitting or unlinking the Mac ends its local restrictions. Disable the helper in Websites between sessions before removing the app.
+2. Under **Browsers**, connect the [test extension](Browser/README.md) in each browser you use. Enable **Open at login** to start Block automatically.
+3. Under **Websites**, select Instagram, X or YouTube for in-page pausing. For other domains and new connections, optionally choose **Enable filter**. Approve the signed network helper in **System Settings → General → Login Items & Extensions**. This requires a Mac administrator.
+4. Play a YouTube video and scan a sticker or paper on iPhone. Check the mode on Mac, switch to an unrelated tab and return. Scan again to release the page. If necessary reopen Block on iPhone and choose **Sync now** on Mac. A running companion keeps its last state when offline. Quitting or unlinking the Mac ends local restrictions. Disable the network helper before removing the app.
 
 The helper registers a temporary macOS DNS rule only for selected domains and their subdomains. It returns a negative answer locally. X includes twitter.com and YouTube includes youtu.be and youtube-nocookie.com. The rule affects other apps using system DNS too. Cached content, established connections, proxies and browsers using independent DNS can bypass it. Choose system DNS in your browser for coverage. DNS filtering by itself needs no Accessibility permission or browser history access. The companion listens for updates while paired and refreshes on wake.
 
@@ -21,27 +21,19 @@ The helper registers a temporary macOS DNS rule only for selected domains and th
 
 Keep Block running on Mac and allow Local Network on both devices for nearby sync. Existing pairs get a shared key from an authenticated cloud sync after upgrading. Each phone update tries an encrypted message addressed to just that Mac using Bonjour with peer-to-peer Wi-Fi enabled. A successful local acknowledgment normally avoids a cloud write. If the receiver is unavailable or permission is denied, the phone falls back to Cloudflare after about 450 ms or sooner on error.
 
-Open the Mac menu bar icon to check receiver status, the live connection and the last accepted route. **Nearby** is the direct path. **Cloud** covers both pushed sessions and recovery reads. The connection works independently of which browser you use. The website shield requires separate browser permission.
+Open the Mac menu bar icon to check receiver status, the live connection and the last accepted route. **Nearby** is the direct path. **Cloud** covers both pushed sessions and recovery reads. The connection works independently of which browser you use. Each browser needs its own extension for in-page controls.
 
 A paired Mac needs a cloud connection to initialize its receiver on launch. The iPhone revalidates the link periodically. Direct updates can continue through a brief outage once both devices have a key. Keep the phone app open long enough to finish the scan. Network conditions, first-use privacy prompts and sleep can delay delivery.
 
-### Native tab shield
+### Pause open tabs
 
-Block for Mac includes a native cover for the front browser. Under **Websites → Allow browser access**, choose a browser. On macOS 27.3, go to **Privacy & Security → System & App Protection Override → + → Block for Mac → Choose Apps** and select just the browser you want to cover. You may need to authenticate. Earlier releases require broader Accessibility permission. Leave **Pause entire browsers** off and leave the browser itself unchecked under Mac apps.
+In **Browsers**, check for **Connected** and use **Test YouTube for 30 seconds** between sessions. The extension pauses ordinary audio and video inside selected pages and leaves browser controls available. On unlock it asks previously playing media to resume. Autoplay policies, site changes or discarded tabs may require manual playback. The extension keeps addresses inside the browser. No macOS Accessibility permission is needed.
 
-Pick **Test shield → Zen** between focus sessions to open example.org for a 25-second test. Try switching tabs and returning. The preview leaves your focus state, DNS settings and existing tabs untouched. Close the example tab when done. Use the same test for any installed HTTPS browser.
-
-During focus, Block checks the front browser's visible page through macOS Accessibility. It tries the window’s document address when a web area is unavailable. Block matches the address locally, leaves room for navigation and offers **New tab** and **Hide browser**. Use ⌘T or Control-Tab if the browser doesn’t expose its menu commands. The cover never closes, reloads or snapshots a page. The site may still expire or the browser may discard the tab.
-
-On supported YouTube pages the shield looks for the visible player’s Pause button once and lets you retry. It checks button labels locally, never sends a global play/pause command and leaves playback under your control on unlock. Hidden controls, localized buttons, background tabs, picture-in-picture and split views can defeat this. Verify with an actual playing video before relying on it. A successful example.org preview tests the cover only.
-
-There is no browser polling outside focus or a requested preview. During a session the companion listens for browser activation, coalesces changes and checks for missed updates every 1.5 seconds only while a supported browser is frontmost. The shield checks the front browser immediately when a focus change arrives.
-
-For in-page media controls there is a separate [experimental Zen add-on](Browser/README.md). It is optional and requires explicit installation. No extension or browser helper is installed by the Mac build.
+Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari supports the optional network filter only. See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
 
 ### Building the Mac app
 
-Use the macOS 27.3 SDK or later in Xcode to build for macOS 14 or later after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. Both executables must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
+Use the macOS 27.3 SDK or later in Xcode to build for macOS 14 or later after configuring the same service in both apps using [server setup](Backend/README.md). Run `BLOCK_SIGN_ID="Apple Development" zsh Mac/build.sh` and copy `build/Block for Mac.app` to Applications before enabling website filtering. The app and both helpers must be signed by the same Apple team. An ad hoc build supports app testing only. This local build is not notarized.
 
 ## Paper instead of a sticker
 

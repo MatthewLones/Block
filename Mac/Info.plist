@@ -9,7 +9,7 @@
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>Receive encrypted focus changes directly from your paired iPhone. Cloud sync still works without access.</string>
 <key>NSBonjourServices</key><array><string>_block-sync._udp</string></array>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleVersion</key><string>19</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>FriendsService</key><string></string>

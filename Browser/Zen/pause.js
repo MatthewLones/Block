@@ -2,6 +2,7 @@
   "use strict";
   if (globalThis.__blockAttached) return;
   globalThis.__blockAttached = true;
+  const api = typeof browser !== "undefined" ? browser : chrome;
   let locked = false, dialog, observer, port, guard;
   const playing = new Map();
   function pause(media) {
@@ -50,7 +51,7 @@
     if (!dialog.isConnected) document.documentElement.append(dialog);
     if (!dialog.open) dialog.showModal();
   }
-  function update({paused}) {
+  function update({paused,resume=true}) {
     if (locked === paused) return;
     locked = paused;
     if (locked) {
@@ -81,19 +82,30 @@
     document.removeEventListener("playing",stopPlay,true);
     if (dialog) { dialog.close(); dialog.remove(); dialog = null; }
     for (const [media,src] of playing) {
-      if (media.isConnected && media.paused && !media.ended && media.currentSrc === src) {
+      if (resume && media.isConnected && media.paused && !media.ended && media.currentSrc === src) {
         media.play().catch(()=>{}); // Browser autoplay restrictions can require a click.
       }
     }
     playing.clear();
   }
   function release() {
-    update({paused:false});
+    update({paused:false,resume:false});
+    if (!globalThis.__blockAttached) return;
     globalThis.__blockAttached = false;
+    // Reattach after browser worker recovery. An unloaded extension cannot reconnect.
+    try {
+      if (api.runtime.id) setTimeout(() => {
+        if (!globalThis.__blockAttached && api.runtime.id) {
+          globalThis.__blockAttached = true;
+          attach();
+        }
+      },1500);
+    } catch {}
+
   }
   function attach() {
     try {
-      port = browser.runtime.connect({name:"block-tab"});
+      port = api.runtime.connect({name:"block-tab"});
       port.onMessage.addListener(update);
       port.onDisconnect.addListener(release);
     } catch { release(); }

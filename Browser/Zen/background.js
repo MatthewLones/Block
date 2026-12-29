@@ -1,18 +1,22 @@
 "use strict";
-// Keep the tab's host in memory only. Never send page information to the Mac.
+// Ports stay inside the browser. Only a pause flag reaches each page.
+// The Mac has no channel for reading URLs or tab contents.
+const api = typeof browser !== "undefined" ? browser : chrome;
+const badge = api.action || api.browserAction;
 const pages = new Map();
 let sites = [];
 let bridge;
 let retry = 1000;
-function send(port, host) {
+let timer;
+function send(port, host, resume = true) {
   const paused = sites.some(site => host === site || host.endsWith("." + site));
-  try { port.postMessage({paused}); } catch { pages.delete(port); }
+  try { port.postMessage({paused,resume}); } catch { pages.delete(port); }
 }
-function publish(blocked) {
+function publish(blocked,resume = true) {
   sites = blocked;
-  for (const [port,host] of pages) send(port,host);
+  for (const [port,host] of pages) send(port,host,resume);
 }
-browser.runtime.onConnect.addListener(port => {
+api.runtime.onConnect.addListener(port => {
   if (port.name !== "block-tab" || !port.sender?.url) return;
   const host = new URL(port.sender.url).hostname.toLowerCase().replace(/\.$/, "");
   pages.set(port,host);
@@ -22,31 +26,42 @@ browser.runtime.onConnect.addListener(port => {
 });
 function offline() {
   bridge = null;
-  publish([]);
-  browser.browserAction.setBadgeText({text:"!"});
-  browser.browserAction.setTitle({title:"Block · Mac helper unavailable"});
-  setTimeout(connect, retry);
-  retry = Math.min(30000, retry*2);
+  publish([],false);
+  badge.setBadgeText({text:"!"});
+  badge.setTitle({title:"Block · Open the Mac app to reconnect"});
+  clearTimeout(timer);
+  timer = setTimeout(connect,retry);
+  retry = Math.min(30000,retry*2);
 }
 function connect() {
-  try { bridge = browser.runtime.connectNative("app.blockfocus.tabs"); }
+  if (bridge) return;
+  try { bridge = api.runtime.connectNative("app.blockfocus.tabs"); }
   catch { offline(); return; }
-  bridge.onDisconnect.addListener(offline);
+  bridge.onDisconnect.addListener(() => { void api.runtime.lastError; offline(); });
   bridge.onMessage.addListener(({blocked}) => {
-    if (!Array.isArray(blocked)) return;
+    if (!Array.isArray(blocked) || !blocked.every(s=>typeof s==="string")) return;
     retry = 1000;
     publish(blocked);
-    browser.browserAction.setBadgeText({text:blocked.length ? "ON" : ""});
-    browser.browserAction.setTitle({title:blocked.length ? "Block · Tabs paused" : "Block · Ready"});
+    badge.setBadgeText({text:blocked.length ? "ON" : ""});
+    badge.setTitle({title:blocked.length ? "Block · Focus active" : "Block · Connected"});
   });
 }
 connect();
-// Firefox only attaches static content scripts to future navigations.
-const url = browser.runtime.getManifest().content_scripts[0].matches;
-browser.tabs.query({url}).then(tabs => {
-  for (const tab of tabs) {
-    if (!tab.discarded) browser.tabs.executeScript(tab.id, {
-      file:"pause.js", runAt:"document_start", allFrames:true
-    }).catch(() => {});
+badge.onClicked?.addListener(connect);
+api.runtime.onStartup?.addListener(connect);
+// Only install on approved sites, including tabs open at first install.
+async function attachExisting() {
+  const url = api.runtime.getManifest().content_scripts[0].matches;
+  for (const tab of await api.tabs.query({url})) {
+    if (tab.discarded) continue;
+    try {
+      if (api.scripting) {
+        await api.scripting.executeScript({target:{tabId:tab.id},files:["pause.js"]});
+      } else {
+        await api.tabs.executeScript(tab.id,{file:"pause.js",runAt:"document_start",allFrames:true});
+      }
+    } catch { /* page closed, navigated or withheld by the browser */ }
   }
-});
+}
+if (api.scripting) api.runtime.onInstalled.addListener(attachExisting);
+else attachExisting();

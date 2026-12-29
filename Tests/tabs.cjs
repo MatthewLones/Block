@@ -13,7 +13,7 @@ const event = () => {
 const host = {onMessage:event(),onDisconnect:event()};
 const runtime = {getManifest:()=>manifest, onConnect:event(), connectNative:()=>host};
 const browser = {runtime, browserAction:{setBadgeText(){},setTitle(){}}, tabs:{query:async()=>[]}};
-vm.runInNewContext(fs.readFileSync(root+"background.js","utf8"),{browser,URL,setTimeout(){}});
+vm.runInNewContext(fs.readFileSync(root+"background.js","utf8"),{browser,URL,setTimeout(){},clearTimeout(){}});
 function setup(index,url) {
   const {window:w} = new JSDOM('<textarea>draft</textarea><video></video>',{url,runScripts:"outside-only"});
   const d = w.document;
@@ -35,9 +35,9 @@ function setup(index,url) {
   w.eval(pause);
   w.eval(pause);
   incoming.send(queued);
-  return {w,media,disconnected,check(active) {
+  return {w,media,disconnected,check(active,interrupted=false) {
     assert.equal(d.querySelectorAll("dialog[open]").length,active?1:0);
-    assert.equal(media.paused,active || index===3);
+    assert.equal(media.paused,interrupted || active || index===3);
     assert.equal(media.currentTime,120*index+23);
     assert.equal(w.location.href,url);
     assert.equal(d.querySelector("textarea").value,"draft");
@@ -59,8 +59,8 @@ off();off();
 tabs.forEach(t=>t.check(false));
 on();
 tabs[0].disconnected.send();
-tabs[0].check(false);
+tabs[0].check(false,true);
 host.onDisconnect.send();
-tabs.forEach(t=>t.check(false));
+tabs.forEach(t=>t.check(false,true));
 [...tabs,other].forEach(t=>t.w.close());
 console.log("Five tabs, paused vs playing, blocked replays, late tab, exact domain boundary, repeated scans, disconnect and draft preservation passed.");

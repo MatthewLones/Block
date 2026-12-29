@@ -1,23 +1,40 @@
-# Pause tabs in Zen
+# Block browser companion
 
-This optional test add-on covers open Instagram, X and YouTube pages during a focus session. It also covers matching frames, Twitter, youtu.be and youtube-nocookie.com. Other custom domains still use Block’s usual DNS filter. Leave **Pause entire browsers** off.
+The Mac app sends changes to each connected browser. A page on a selected site gets a modal inside the page and its playing audio and video pause. Other tabs, the address bar and the browser sidebar stay available. Block never navigates, reloads, discards or closes a tab. Unlocking asks the same media to resume only if it was playing when focus began and still has the same source. A browser may require a click to play.
 
-## Try it
+## Try a local build
 
-1. Pair Block for Mac and enable the website filter. Pick your sites.
-2. From this directory on macOS, run `sh install-mac.sh` once with the Xcode command line tools installed. An Apple signing identity is optional for this user-level helper. There is no additional daemon or administrator permission.
-3. In Zen, open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on** and choose `Zen/manifest.json` or a ZIP with that manifest at its root. This development install lasts until the browser restarts. You can close the setup tab. An exclamation mark on the add-on means the local helper is unavailable.
-4. Play a YouTube video, leave another paused, and scan on iPhone. Wait for **Filtering websites** on Mac, or click **Sync now**. Both pages should be covered without navigation. Scan again to reveal them. Only the playing video should attempt to resume.
+1. Build the Mac app as described in the [project README](../README.md) and move it to Applications. Pair your iPhone.
+2. In **Browsers**, click **Connect** for each browser. This registers the local connector in your user account. Follow the instructions to install the extension in the browser profile you use.
+   - **Zen or Firefox 140+** — Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select `Zen/manifest.json`. Repeat after a browser restart. The files are inside the app under `Contents/Resources/Extensions`. Use **Copy path** and ⇧⌘G in the file picker.
+   - **Chrome, Chromium, Brave or Edge** — Open `chrome://extensions` or `edge://extensions`, enable developer mode and load the **Chromium** folder from the built app. The source manifest alone is insufficient.
+   - **Safari and other browsers** — Only the optional system DNS filter is available here. They have no in-page support in this build.
+3. Wait for **Connected** beside the browser. Start a YouTube video, leave a second video paused and open an unrelated site. Click **Test YouTube for 30 seconds**. Switch tabs, check the unchanged timestamps and try **End test**. The test affects every connected browser and leaves phone state and DNS alone. A real session takes priority.
+4. Under **Websites**, choose which sites a phone scan should pause. Leave the browser itself unchecked in **Mac apps**. Scan, switch tabs and scan again. Test both nearby delivery and the cloud fallback before relying on a new release.
 
-The Mac checks the phone session about every 18 seconds. The add-on responds to local DNS configuration changes. No page refresh is needed. The test add-on pauses HTML audio and video, blocks page interaction and leaves the document loaded. It does not terminate sockets, stop background scripts, or snapshot browser state. Autoplay restrictions can require pressing Play. A site can still change its own content, expire a login or replace a player. Reloading a blocked page, discarding a tab or restarting the browser can lose page state.
+A live browser connection confirms that a native host connected. It cannot confirm access in every profile, private window or tab. Review extension permissions if a particular page stays available. If the Mac app quits, the cover lifts without starting playback. If a browser unloads the extension abruptly and leaves a stale cover, save any work before reloading that page.
 
-## Privacy and removal
+## Scope and privacy
 
-The browser launches a local native messaging host when the add-on connects. The host watches macOS for loopback DNS entries matching the Block filter’s format and emits only matching names from the six supported domains. Another local DNS tool using the same format could also trigger it. Pages and tab details are never sent to the host. The add-on keeps playback references in memory and has no backend. The extension has permission to run on the six sites and their subdomains. It does not request browser history or unrestricted website access.
+The extension can access pages on YouTube, Instagram, X, youtu.be, youtube-nocookie.com and twitter.com, including subdomains. No history permission is requested. Addresses are matched inside the browser. No URLs, page contents, media positions or form data are sent to the companion or sync service by the extension. The host identifies its browser locally by process ID and reads selected domain rules from a user-only Unix socket. It waits for events, including when the browser starts first. It opens no network port.
 
-Remove the temporary add-on in the same setup screen or restart Zen. The browser's host process exits on disconnect. To remove the remaining helper files, move both of the following items to Trash in Finder.
+Ordinary HTML audio and video are supported. The extension does not freeze site timers, network activity, live streams, protected players or a browser's own tab eviction. A tab discarded by the browser may have lost its state. DNS filtering is independent and may prevent a new page from loading during a session.
 
-- `~/Library/Application Support/Mozilla/NativeMessagingHosts/app.blockfocus.tabs.json`
-- `~/Library/Application Support/BlockTabs/BlockTabs`
+## Disconnect
 
-To run the simulated page tests with Node and jsdom 29 installed, use `node ../Tests/tabs.cjs`. See [Mozilla’s testing guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) for installation details.
+Remove the extension in each browser profile. To uninstall the Mac app, disable the optional website filter and **Open at login**, disconnect from the phone and quit Block. The registration file is `app.blockfocus.tabs.json` under `~/Library/Application Support/<browser>/NativeMessagingHosts/`. Remove only the Block file pointing at the removed app. Zen and Firefox share the Mozilla folder. Other browser folders are listed in [BrowserSetup.swift](../Mac/BrowserSetup.swift).
+
+## Packaging and QA
+
+Run from the project root with Xcode, Python 3, Node and jsdom available.
+
+```sh
+sh Browser/package.sh build/Extensions
+node Tests/browser-packages.cjs build/Extensions
+node Tests/tabs.cjs
+sh Tests/tab-bridge.sh
+sh Tests/companion.sh
+sh Tests/filter-setup.sh "build/Block for Mac.app"
+```
+
+The two ZIPs are development packages. For consumer distribution obtain a signed Mozilla add-on and official Chrome and Edge listings. Configure the Mac build with the approved HTTPS listing URLs in **FirefoxListing**, **ChromeListing** and **EdgeListing**, plus the matching **ChromeExtensionID** and **EdgeExtensionID**. The unpacked development ID is for testing only. Keep the Gecko ID in sync with its native registration. Verify installation from each actual listing, browser relaunch, login, sleep, offline recovery, permissions and uninstall. Sign the Mac app and both helpers for distribution and notarize the app before public release.

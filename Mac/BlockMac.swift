@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import ServiceManagement
 import SwiftUI
 
@@ -25,7 +26,8 @@ private struct MacApp: Identifiable {
     }
     @Published var apps: [MacApp] = []
     let filter = FilterClient()
-    let shield = BrowserShield()
+    let relay = TabRelay()
+    let setup = BrowserSetup()
     private var activation:NSObjectProtocol?
     private var wake:NSObjectProtocol?
     private var sync:Task<Void,Never>?
@@ -118,10 +120,7 @@ private struct MacApp: Identifiable {
                 guard let self, self.token == key, !self.suspended else { return }
                 if self.liveConnected != self.live.connected { self.liveConnected = self.live.connected }
                 elapsed += 15
-                if self.active {
-                    self.shield.refreshTrust()
-                    if !self.filter.filtering { self.filter.update(self.rules.effectiveDomains) }
-                }
+                if self.active && !self.filter.filtering { self.filter.update(self.rules.effectiveDomains) }
                 if !self.live.connected || elapsed >= 180 {
                     await self.poll()
                     elapsed = 0
@@ -221,7 +220,6 @@ private struct MacApp: Identifiable {
         // Approval can change in Settings while Block stays in the background.
         // Reuse the normal sync cycle, including manual refresh, while waiting.
         if filter.status == .requiresApproval { filter.refresh() }
-        if active { shield.refreshTrust() }
         do {
             let data = try await CompanionTransport.call("state", token:key,body:.init(nearby:true))
             guard key == token else { return }
@@ -236,7 +234,7 @@ private struct MacApp: Identifiable {
         let center = NSWorkspace.shared.notificationCenter
         if let activation { center.removeObserver(activation); self.activation = nil }
         filter.update(active && !suspended ? rules.effectiveDomains : [])
-        shield.configure(rules,browsers:browsers,session:active && !suspended)
+        relay.update(active && !suspended ? rules.effectiveDomains : [])
         guard active && !suspended && (!rules.apps.isEmpty || rules.browsers) else { return }
         activation = center.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in self?.checkFrontApp() }
@@ -256,7 +254,18 @@ private struct MacApp: Identifiable {
     }
 }
 
+private final class LaunchDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEOpenApplication),
+              event.paramDescriptor(forKeyword:AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        else { return }
+        DispatchQueue.main.async { NSApp.hide(nil) }
+    }
+}
+
 @main struct BlockMac: App {
+    @NSApplicationDelegateAdaptor(LaunchDelegate.self) private var launchDelegate
     @StateObject private var state = Companion()
     init() {
         if CommandLine.arguments.contains("--filter-status") {
@@ -269,21 +278,23 @@ private struct MacApp: Identifiable {
     }
     var body: some Scene {
         Window("Block for Mac", id:"main") {
-            MainScreen(state:state).frame(width:480,height:610)
+            MainScreen(state:state).frame(width:510,height:690)
                 .preferredColorScheme(.dark)
         }.windowResizability(.contentSize).defaultPosition(.center)
         MenuBarExtra("Block",systemImage:state.active ? "lock.fill" : "square.stack.3d.up") {
-            Bar(state:state)
+            Bar(relay:state.relay,state:state)
         }
     }
 }
 
 private struct Bar: View {
+    @ObservedObject var relay: TabRelay
     @ObservedObject var state: Companion
     @Environment(\.openWindow) var openWindow
     var body: some View {
         Text(state.active ? state.session?.mode ?? "Focusing" : state.status)
         if state.paired {
+            Text(relay.browsers.isEmpty ? "No browser connected" : (relay.browsers.count == 1 ? "1 browser connected" : "\(relay.browsers.count) browsers connected"))
             Text(state.receivingNearby ? "Nearby receiver ready" : "Nearby unavailable")
             Text(state.liveConnected ? "Cloud updates live" : "Cloud updates reconnecting")
             if let route = state.lastRoute { Text("Last update · " + route) }
@@ -302,7 +313,7 @@ private struct MainScreen: View {
     @ObservedObject var state: Companion
     @State private var code = ""
     @State private var search = ""
-    @AppStorage("showWebsites") private var sites = false
+    @AppStorage("selectedSetupPane") private var pane = 0
     @State private var disconnecting = false
     private var heading: Font { .system(size:34,weight:.medium,design:.serif) }
     var body: some View {
@@ -330,10 +341,16 @@ private struct MainScreen: View {
                     if let start = state.session?.started { Text(Date(timeIntervalSince1970:Double(start)), style:.timer).monospacedDigit() }
                 }.padding(16).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
                 if let name = state.blocked { Text("\(name) is paused. Scan your Block to end the session.").font(.callout) }
-                Picker("Rules",selection:$sites) { Text("Mac apps").tag(false); Text("Websites").tag(true) }
-                    .labelsHidden().pickerStyle(.segmented)
-                if sites { WebsiteRules(rules:$state.rules,filter:state.filter,shield:state.shield,active:state.active) }
-                else { apps }
+                Picker("Rules",selection:$pane) {
+                    Text("Browsers").tag(0)
+                    Text("Websites").tag(1)
+                    Text("Mac apps").tag(2)
+                }.labelsHidden().pickerStyle(.segmented)
+                switch pane {
+                case 1: WebsiteRules(rules:$state.rules,filter:state.filter,active:state.active)
+                case 2: apps
+                default: BrowserSetupView(relay:state.relay,setup:state.setup,active:state.active,rules:state.rules)
+                }
             } else {
                 Spacer()
                 VStack(spacing:20) {
@@ -343,7 +360,7 @@ private struct MainScreen: View {
                     TextField("12-character code",text:$code).textFieldStyle(.plain).multilineTextAlignment(.center)
                         .font(.system(size:22,design:.monospaced)).padding(14).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
                         .onChange(of:code) { _,s in code = String(s.uppercased().filter { "ABCDEF0123456789".contains($0) }.prefix(12)) }
-                    Button { Task { await state.pair(code) } } label: {
+                    Button { Task { pane = 0; await state.pair(code) } } label: {
                         Text(state.busy ? "Pairing…" : "Connect Mac").font(.headline).foregroundStyle(.black)
                             .frame(maxWidth:.infinity,minHeight:46).background(.white,in:Capsule())
                     }.buttonStyle(.plain).disabled(code.count != 12 || state.busy).opacity(code.count == 12 ? 1 : 0.5)
@@ -384,10 +401,8 @@ private struct MainScreen: View {
 private struct WebsiteRules: View {
     @Binding var rules: Rules
     @ObservedObject var filter: FilterClient
-    @ObservedObject var shield: BrowserShield
     let active:Bool
     @State private var site = ""
-    @State private var mediaInfo = false
     @State private var invalid = false
     private var syncHost: String? {
         (Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String).flatMap(Rules.host)
@@ -411,43 +426,8 @@ private struct WebsiteRules: View {
                 }
                 if let error = filter.error { Text(error).foregroundStyle(.orange) }
                 Divider()
-                HStack {
-                    Label("Shield open tabs",systemImage:"rectangle.on.rectangle")
-                        .font(.headline).foregroundStyle(mint)
-                    Spacer()
-                    if !shield.trusted {
-                        accessMenu
-                    } else {
-                        if #available(macOS 27.3, *) { accessMenu }
-                        Toggle("Shield open tabs",isOn:$shield.enabled).labelsHidden().toggleStyle(.switch)
-                            .tint(mint).disabled(active || shield.testing)
-                    }
-                }
-                Text("Covers the current page without closing tabs. On YouTube, Block tries to pause the visible player.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                if let hint = shield.accessHint {
-                    Text(hint).font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-                } else if #available(macOS 27.3, *), !shield.trusted {
-                    Text("Choose a browser, then use + → Block for Mac → Choose Apps in System Settings.")
-                        .font(.caption).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-                }
-                if shield.trusted && shield.enabled && !active {
-                    HStack {
-                        if shield.testing {
-                            Button("End preview") { shield.endTest() }
-                        } else {
-                            Menu("Test shield") {
-                                ForEach(previewBrowsers,id:\.absoluteString) { url in
-                                    Button(url.deletingPathExtension().lastPathComponent) {
-                                        if let id = Bundle(url:url)?.bundleIdentifier { shield.preview(id) }
-                                    }
-                                }
-                            }.fixedSize()
-                        }
-                        Text(shield.testResult ?? "Opens example.org for 25 seconds.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    }
-                }
+                Text("Open tabs").font(.headline).foregroundStyle(mint)
+                Text("Connect an extension in Browsers to pause YouTube, Instagram and X. Other sites use the network filter for new connections.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Divider()
                 if rules.browsers { Text("Pause entire browsers is also on in Mac apps.").foregroundStyle(.orange) }
                 VStack(alignment:.leading,spacing:12) {
@@ -471,9 +451,9 @@ private struct WebsiteRules: View {
                         }.padding(.vertical,3)
                     }
                 }.disabled(active)
-                Text("Needs a readable page address. Hidden controls or background tabs can leave audio playing. Private DNS or a proxy can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Cached pages, private DNS and proxies can bypass the network filter.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-        }.onAppear { filter.refresh(); shield.refreshTrust() }
+        }.onAppear { filter.refresh() }
         .task(id:filter.status) {
             guard filter.status == .requiresApproval else { return }
             // Keep the visible setup screen in sync during the Settings handoff.
@@ -483,29 +463,7 @@ private struct WebsiteRules: View {
                 filter.refresh()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh(); shield.refreshTrust() }
-    }
-    private var accessMenu:some View {
-        Menu(shield.trusted ? "Browsers" : "Allow browser access") {
-            ForEach(previewBrowsers,id:\.absoluteString) { url in
-                if let id = Bundle(url:url)?.bundleIdentifier {
-                    let name = url.deletingPathExtension().lastPathComponent
-                    let allowed = shield.allowed(id)
-                    Button(allowed ? "✓ " + name : "Allow " + name) { shield.requestAccess(id) }
-                        .disabled(allowed)
-                }
-            }
-            Divider()
-            Button("Open System Settings…") { shield.openSettings() }
-        }.fixedSize()
-    }
-    private var previewBrowsers:[URL] {
-        var seen = Set<String>()
-        return NSWorkspace.shared.urlsForApplications(toOpen:URL(string:"https://example.org")!)
-            .filter { url in
-                guard let id = Bundle(url:url)?.bundleIdentifier else { return false }
-                return seen.insert(id).inserted
-            }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in filter.refresh() }
     }
     private func add() {
         guard rules.domains.count < 100, let host = Rules.host(site),
