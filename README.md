@@ -103,3 +103,7 @@ One 25 mm sticker sits inside the lid. Download the height picker and open it lo
 - Activity totals measure how long sessions ran. Block does not inspect which apps you used.
 - The system picker returns separate sets of opaque tokens. Block groups items added alongside a newly selected category. Older selections may need the category deselected and reselected. Long-press a nested item and choose Show separately to correct a grouping. Display groups never control enforcement.
 - No analytics or third-party dependencies. Optional Friends and Mac sync use Cloudflare. Recovery uses Messages.
+
+## License
+
+The original software, documentation and printable designs in this repository are available under the [MIT License](LICENSE). Keep the copyright and license notice with copies. The license grants no trademark rights. Third-party app names and icons shown in screenshots belong to their respective owners.
