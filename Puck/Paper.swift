@@ -64,8 +64,7 @@ struct PaperPanel: View {
             ScrollView {
                 VStack(spacing: 20) {
                     Image(systemName: "printer.fill").font(.system(size: 54)).foregroundStyle(Style.mint).padding(.top, 18)
-                    Text(replacing ? "Replace your print" : "Print once. Scan anytime.").font(Style.heading(30))
-                    Text("Scan the same paper to start and end sessions on this iPhone. Puck can’t show the code again once you close the print sheet.")
+                    Text("Scan the printed QR code just like a Puck to start or end a session.").font(.headline)
                     Text("Keep the paper private. Screenshots, copies and saved print jobs work too.").font(.subheadline).foregroundStyle(.secondary)
                     if failed { Text("No new key was saved. Try printing again.").foregroundStyle(Style.mint) }
                 }.multilineTextAlignment(.center)
@@ -85,7 +84,11 @@ struct PaperPanel: View {
         printing = true
         PaperKey.printOnce { verifier in
             printing = false
-            if let verifier, model.setPaper(verifier) { dismiss() }
+            let first = !model.data.hasKey
+            if let verifier, model.setPaper(verifier) {
+                model.offerAfterPrint = first && !MacSync.shared.enabled
+                dismiss()
+            }
             else { failed = true }
         }
     }
@@ -127,7 +130,7 @@ struct ScanPaper: View {
     }
 }
 
-private struct Scanner: UIViewControllerRepresentable {
+struct Scanner: UIViewControllerRepresentable {
     let found: (String) -> Void
     let failed: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(parent:self) }

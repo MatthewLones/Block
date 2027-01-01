@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Puck \u2014 Pause tabs",
-  "version": "0.4.0",
-  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires Puck for Mac.",
+  "version": "0.5.0",
+  "description": "Pause selected websites in place during focus sessions. Requires Puck for Mac.",
   "icons": {
     "128": "icon.png"
   },
@@ -44,5 +44,12 @@
     "*://*.youtu.be/*"
   ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzY+sgbhkjZ9zuCsuoAwV9UOGyqrNECYrmjtGCJbACSYBkLeaXvyrvAm0b8a6jeCP+0wAnqM9PnL83HcK2xlUFQQROZXGyFmR0kRdM1ShZ7Z6XqN6Yse01qsPXmWC9U/cIiKwqm+kDVXzbgIyy9mvsyK9E0QGLelYON4qFp6DO7tIUE+wKB195QsC5oeIPIWJy7ORoO6rMDXXlPKM1TQSXc4X2LxTdIbUZ0NQ4lOwkLYphBDMCtIrGYFYgsGESSeqUi5AucZvtd0uPsKFSTAyxICpZVg8J56QwAHPgYvAHLJi8wQLcdpdIMs+O8G6gec61t/WBBpWy9IhvXnXpRc+6QIDAQAB",
-  "minimum_chrome_version": "105"
+  "minimum_chrome_version": "105",
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "options_ui": {
+    "page": "panel.html",
+    "open_in_tab": true
+  }
 }

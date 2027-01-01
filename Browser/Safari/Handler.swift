@@ -12,7 +12,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
            let state = try? JSONDecoder().decode(SafariState.self,from:data),
            let host = NSRunningApplication(processIdentifier:state.pid),
            !host.isTerminated, host.bundleIdentifier == "app.blockfocus.companion" {
-            result = ["online":true,"blocked":state.blocked]
+            result = ["online":true,"blocked":state.blocked,"selected":state.selected ?? []]
         }
         response.userInfo = [SFExtensionMessageKey:result]
         context.completeRequest(returningItems:[response],completionHandler:nil)

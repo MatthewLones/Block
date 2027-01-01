@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS focus_activity (
+  code TEXT PRIMARY KEY REFERENCES profiles(code) ON DELETE CASCADE,
+  end_day INTEGER NOT NULL,
+  minutes TEXT NOT NULL,
+  updated INTEGER NOT NULL
+);

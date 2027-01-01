@@ -11,6 +11,10 @@ trap 'rm -f "$tmp/main.swift"; rmdir "$tmp"' EXIT
   sed -n '/^enum PaperKey {/,/No temporary/{ /No temporary/!p; }' Puck/Paper.swift
   echo '}'
   cat <<'SWIFT'
+let ticket = String(repeating:"a9", count:16)
+precondition(DesktopInvite.code(DesktopInvite.prefix + ticket) == ticket)
+precondition(DesktopInvite.code(DesktopInvite.prefix + ticket + "-") == nil)
+precondition(DesktopInvite.code(PaperKey.fresh()) == nil)
 let first = PaperKey.fresh()
 let second = PaperKey.fresh()
 let saved = PaperKey.verifier(first)
@@ -25,6 +29,10 @@ let image = square.composited(over: CIImage(color:.white).cropped(to:square.exte
 let detector = CIDetector(ofType:CIDetectorTypeQRCode,context:CIContext(),options:nil)!
 let scan = (detector.features(in:image).first as? CIQRCodeFeature)?.messageString
 precondition(scan == first)
+let catalog = ["a", "b", "c", "d"]
+precondition(Rules.ordered(catalog,chosen:["b","d"],only:false,recent:"d",id:{ $0 }) == ["d","b","a","c"])
+precondition(Rules.ordered(catalog,chosen:["b","d"],only:true,recent:nil,id:{ $0 }) == ["b","d"])
+precondition(Rules.ordered(catalog,chosen:[],only:false,recent:"b",id:{ $0 }) == catalog)
 var rules = Rules()
 precondition(!rules.matches(nil))
 precondition(Rules.host("  HTTPS://WWW.Reddit.COM.:443/u/foo?q=x  ") == "reddit.com")
@@ -43,6 +51,12 @@ for host in ["m.youtube.com","instagram.com","www.x.com","twitter.com","youtu.be
 precondition(!rules.matches("youtube.com.example.org") && !rules.matches("example.org"))
 let normal = RecoveryContact(name:"Test",number:"+1 (613) 555-0100")!
 let same = RecoveryContact(name:"Other",number:"1.613.555.0100")!
+precondition(!RecoveryContact.validList([]))
+precondition(RecoveryContact.validList([normal]))
+precondition(!RecoveryContact.validList([normal,same]))
+let people = (0...10).map { RecoveryContact(name:"Test",number:"61355501"+String(10+$0))! }
+precondition(RecoveryContact.validList(Array(people.prefix(10))))
+precondition(!RecoveryContact.validList(people))
 precondition(normal.id == same.id && normal.phone == "+16135550100")
 precondition(RecoveryContact(name:"Invalid",number:"613-555-0100;123") == nil)
 precondition(RecoveryContact(name:"Invalid",number:"6135550100,6135550199") == nil)

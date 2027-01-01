@@ -41,3 +41,41 @@ CREATE TRIGGER IF NOT EXISTS drop_old_mac_release AFTER UPDATE OF mac ON compani
 WHEN NEW.mac IS NOT OLD.mac BEGIN
   DELETE FROM mac_release WHERE phone=OLD.phone;
 END;
+-- Additive migration. Codes and friendship endpoints stay compatible.
+CREATE TABLE IF NOT EXISTS usernames (
+  username TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+  code TEXT NOT NULL UNIQUE REFERENCES profiles(code) ON DELETE CASCADE,
+  CHECK(length(username) BETWEEN 3 AND 20)
+);
+CREATE TABLE IF NOT EXISTS focus_activity (
+  code TEXT PRIMARY KEY REFERENCES profiles(code) ON DELETE CASCADE,
+  end_day INTEGER NOT NULL,
+  minutes TEXT NOT NULL,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profile_highlights (
+  code TEXT PRIMARY KEY REFERENCES focus_activity(code) ON DELETE CASCADE,
+  metrics TEXT,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS desktop_invites (
+  mac TEXT PRIMARY KEY NOT NULL,
+  code TEXT UNIQUE NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS desktop_invites_expiry ON desktop_invites(expires);
+CREATE TABLE IF NOT EXISTS friend_presence (
+  code TEXT PRIMARY KEY REFERENCES profiles(code) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profile_blocks (
+  owner TEXT NOT NULL REFERENCES profiles(code) ON DELETE CASCADE,
+  target TEXT NOT NULL REFERENCES profiles(code) ON DELETE CASCADE,
+  PRIMARY KEY(owner,target), CHECK(owner<>target)
+);
+CREATE TABLE IF NOT EXISTS profile_reports (
+  reporter TEXT NOT NULL REFERENCES profiles(code) ON DELETE CASCADE,
+  target TEXT NOT NULL REFERENCES profiles(code) ON DELETE CASCADE,
+  created INTEGER NOT NULL, PRIMARY KEY(reporter,target)
+);
+CREATE INDEX IF NOT EXISTS report_age ON profile_reports(created);

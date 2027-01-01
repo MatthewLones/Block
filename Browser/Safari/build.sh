@@ -14,11 +14,10 @@ for file in "$ext/Info.plist" "$out/Info.plist"; do
   plutil -insert TabGroup -string "$group" "$file"
 done
 plutil -insert CFBundleVersion -string "$(plutil -extract CFBundleVersion raw "$out/Info.plist")" "$ext/Info.plist"
-cp Browser/Zen/{pause.js,icon.png} Browser/LICENSE Browser/Safari/background.js "$ext/Resources/"
+cp Browser/Zen/{pause.js,sites.js,panel.js,panel.css,panel.html,icon.png} Browser/LICENSE Browser/Safari/background.js "$ext/Resources/"
 manifest="$ext/Resources/manifest.json"
 cp Browser/Zen/manifest.json "$manifest"
 plutil -remove browser_specific_settings "$manifest"
-plutil -remove browser_action "$manifest"
 plutil -replace background.persistent -bool false "$manifest"
 plutil -convert json "$manifest"
 for part in app ext; do

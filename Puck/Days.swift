@@ -63,3 +63,46 @@ struct DayBook {
         return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
     }
 }
+
+// Local civil dates, encoded as day numbers. Two friends who focused on
+// Tuesday see a shared Tuesday even when they live in different time zones.
+struct FocusActivity: Codable, Equatable {
+    let endDay: Int
+    let minutes: [Int]
+    var firstDay: Int { endDay - minutes.count + 1 }
+    var lastWeek: Int { minutes.suffix(7).reduce(0, +) }
+    var activeDays: Int { minutes.filter { $0 > 0 }.count }
+
+    static func number(_ date: Date, calendar: Calendar) -> Int {
+        let seconds = date.timeIntervalSince1970 + Double(calendar.timeZone.secondsFromGMT(for: date))
+        return Int(floor(seconds / 86400))
+    }
+
+    static func snapshot(_ book: DayBook, now: Date) -> Self {
+        let today = book.calendar.startOfDay(for: now)
+        let minutes = (-90...0).map { offset -> Int in
+            let seconds = book.totals[book.offset(today, by: offset)] ?? 0
+            return seconds > 0 ? min(1500, max(1, Int((seconds / 60).rounded()))) : 0
+        }
+        return Self(endDay: number(now, calendar: book.calendar), minutes: minutes)
+    }
+
+    func amount(on day: Int) -> Int {
+        let index = day - firstDay
+        return minutes.indices.contains(index) ? minutes[index] : 0
+    }
+
+    func together(with other: Self) -> Int {
+        minutes.indices.filter { minutes[$0] > 0 && other.amount(on: firstDay + $0) > 0 }.count
+    }
+
+    #if DEBUG
+    static func sample(days: Int, now: Date = Date()) -> Self {
+        let values = (0..<91).reversed().map { ago -> Int in
+            if ago == days || (ago > days && (ago * 5 + days) % 9 < 3) { return 0 }
+            return 6 + (ago * 47 + days * 31) % 145
+        }
+        return Self(endDay: number(now, calendar: .current), minutes: values)
+    }
+    #endif
+}

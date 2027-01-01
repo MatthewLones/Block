@@ -4,7 +4,7 @@ The browser extension works with a local Mac companion. It receives a list of si
 
 ## What the extension can access
 
-The requested sites are YouTube, Instagram, X, Twitter, youtu.be and youtube-nocookie.com, including subdomains and matching embedded frames. Browser permissions allow scripts to read and change content on these sites. The extension uses that access to show a pause screen, stop media and prevent playback shortcuts while paused. It keeps references to playing media and its source in memory so that it can try to resume the same media when the session ends.
+The initially requested sites are YouTube, Instagram, X, Twitter, youtu.be and youtube-nocookie.com, including subdomains and matching embedded frames. When you select another site on Mac, open the extension and explicitly allow its domain and subdomains. Deselecting the site removes its script registration. You can revoke the permission in your browser. Browser permissions allow scripts to read and change content on these sites. The extension uses that access to show a pause screen, stop media and prevent playback shortcuts while paused. It keeps references to playing media and its source in memory so that it can try to resume the same media when the session ends.
 
 ## What leaves the browser
 

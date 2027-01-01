@@ -4,7 +4,7 @@ const fs=require("node:fs");
 for(const name of ["Mozilla","Chrome","Edge"]) {
   const archive=process.argv[2]+"/"+name+".zip";
   const files=execFileSync("unzip",["-Z1",archive],{encoding:"utf8"}).trim().split("\n");
-  assert.deepEqual(files.slice().sort(),["LICENSE","background.js","icon.png","manifest.json","panel.css","panel.html","panel.js","pause.js"]);
+  assert.deepEqual(files.slice().sort(),["LICENSE","background.js","icon.png","manifest.json","panel.css","panel.html","panel.js","pause.js","sites.js"]);
   const read=f=>execFileSync("unzip",["-p",archive,f]);
   const manifest=JSON.parse(read("manifest.json"));
   const src=require("../Browser/"+(name==="Mozilla"?"Zen":"Chromium")+"/manifest.json");

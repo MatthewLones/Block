@@ -12,7 +12,7 @@ These artifacts are for internal checks. A local archive has no store signature.
 | Safari on Mac | [Safari Web Extension](https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension) included in the Mac app | Development preview. Test the shared container, native port, signed app and website grants in Safari. |
 | Other Mac browsers | Use the compatible Mozilla or Chromium package only where the browser supports it. | Setup recognizes Brave, Chromium, Arc, Opera, Vivaldi, Dia, LibreWolf, Floorp and select preview channels. Detection is not proof of compatibility. Verify each browser before listing it publicly. |
 
-A browser may require separate approval in every profile. Users control installation and site access. Unsupported browsers have no site enforcement. Keep the browser itself off the Mac app block list to retain navigation.
+A browser may require separate approval in every profile. Users control installation and site access. Unsupported browsers have no site enforcement. Browser apps are excluded from Mac app selection.
 
 ## Local checks
 
@@ -21,6 +21,7 @@ Run from the repo root. Use a fresh build directory and Xcode, Node, jsdom, Pyth
 ```sh
 sh Browser/package.sh build/Extensions
 node Tests/browser-packages.cjs build/Extensions
+node Tests/custom-sites.cjs build/Extensions
 node Tests/tabs.cjs
 sh Tests/tab-bridge.sh
 sh Browser/store-packages.sh build/review
@@ -43,6 +44,6 @@ Chrome.zip and Edge.zip omit the development key. Mozilla.zip carries the Gecko 
 
 ## Acceptance tests
 
-Start with **Try browser blocking first** on the unpaired Mac. Connect a browser, open two YouTube tabs and an unrelated site. Play one video and pause the other. Run the 30-second test, check timestamps, switch tabs and use Mission Control. End the test. Only previously playing media should resume, subject to browser autoplay rules. Check a new Instagram tab during focus, a second browser, an embedded player, a discarded tab and a profile that withheld site access. Disabling or crashing the helper must not close tabs or unexpectedly start media.
+Pair a test iPhone with the Mac. Connect a browser, open two YouTube tabs and an unrelated site. Play one video and pause the other. Scan a Puck, check timestamps, switch tabs and use Mission Control. Scan again to end the session. Only previously playing media should resume, subject to browser autoplay rules. Check a new Instagram tab during focus, a second browser, an embedded player, a discarded tab and a profile that withheld site access. Disabling or crashing the helper must not close tabs or unexpectedly start media.
 
 For paired tests use a separate test phone and consenting recipients. Exercise nearby delivery, cloud fallback, private recovery, cancelled Messages, offline retry and a delayed release after starting another session. Verify real Screen Time state on iPhone. A simulated relay test cannot cover that last check.

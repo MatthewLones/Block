@@ -11,6 +11,15 @@ enum NearbyWire {
         let state:CompanionState
         let reference:UUID
         let sent:Int
+        // Only in authenticated local packets. Never part of the cloud/cached state.
+        var recoveryPhones:[String]? = nil
+    }
+    static func validRecipients(_ phones:[String]) -> Bool {
+        guard (1...10).contains(phones.count), Set(phones).count == phones.count else { return false }
+        return phones.allSatisfy { phone in
+            let digits = phone.dropFirst(phone.hasPrefix("+") ? 1 : 0).utf8
+            return (5...15).contains(digits.count) && digits.allSatisfy { (48...57).contains($0) }
+        }
     }
     static func key(_ encoded:String?) -> SymmetricKey? {
         guard let encoded, let bytes = Data(base64Encoded:encoded), bytes.count == 32 else { return nil }
@@ -52,10 +61,10 @@ final class NearbySend: @unchecked Sendable {
         connection.cancel()
         completion.resume(returning:success)
     }
-    static func send(_ state:CompanionState, key:SymmetricKey, timeout:Double = 0.45) async -> Bool {
+    static func send(_ state:CompanionState, key:SymmetricKey, recoveryPhones:[String]? = nil, timeout:Double = 0.45) async -> Bool {
         let endpoint = NWEndpoint.service(name:NearbyWire.name(key),type:NearbyWire.type,domain:"local.",interface:nil)
         let attempt = NearbySend(endpoint)
-        let packet = NearbyWire.Packet(state:state,reference:UUID(),sent:Int(Date().timeIntervalSince1970))
+        let packet = NearbyWire.Packet(state:state,reference:UUID(),sent:Int(Date().timeIntervalSince1970),recoveryPhones:state.started == nil ? nil : recoveryPhones)
         guard let bytes = try? NearbyWire.seal(packet,key:key,ack:false), bytes.count <= NearbyWire.maxSize else { return false }
         return await withCheckedContinuation { reply in
             attempt.queue.async {
@@ -89,7 +98,7 @@ final class NearbySend: @unchecked Sendable {
     private var generation = 0
     private(set) var ready = false
     var onReady:((Bool)->Void)?
-    var apply:((CompanionState)->Bool)?
+    var apply:((CompanionState,[String]?)->Bool)?
 
     func configure(_ value:String?) {
         if value == currentKey, listener != nil { return }
@@ -145,7 +154,7 @@ final class NearbySend: @unchecked Sendable {
                       abs(Date().timeIntervalSince1970 - Double(packet.sent)) < 30,
                       let version = packet.state.version, version > 0,
                       packet.state.nearbyKey == nil, packet.state.code == nil,
-                      self.apply?(packet.state) == true,
+                      self.apply?(packet.state,packet.recoveryPhones) == true,
                       let ack = try? NearbyWire.seal(packet.reference,key:key,ack:true)
                 else { self?.finish(client); return }
                 client.send(content:ack,completion:.contentProcessed { [weak self] _ in

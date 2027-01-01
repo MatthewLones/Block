@@ -9,10 +9,11 @@ trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/Harness.swift" <<'SWIFT'
 import SwiftUI
 @MainActor final class Model {
-    struct Session { var started:Date?; let mode = "Test" }
+    struct Contact { let phone:String }
+    struct Session { var started:Date?; let mode = "Test"; var recoveryContacts:[Contact]? }
     var data = Session()
     var active:Bool { data.started != nil }
-    var recovery = false, confirmUnlock = false
+    var recovery = false
     var ends = 0
     func end(emergency:Bool) {
         precondition(emergency && active)
@@ -72,7 +73,7 @@ import SwiftUI
 }
 SWIFT
 # Compile the client without its iOS view. Keep the transport and sync logic intact.
-sed '/^struct MacPanel:/,$d; s/URL.applicationSupportDirectory.appending(path: "mac-session.json")/URL(fileURLWithPath: CommandLine.arguments[2])/; s/Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""/CommandLine.arguments[1]/' Puck/MacSync.swift >"$tmp/Client.swift"
+sed '/^private struct PairingDevices:/,$d; /import VisionKit/d; s/URL.applicationSupportDirectory.appending(path: "mac-session.json")/URL(fileURLWithPath: CommandLine.arguments[2])/; s/Bundle.main.object(forInfoDictionaryKey:"FriendsService") as? String ?? ""/CommandLine.arguments[1]/' Puck/MacSync.swift >"$tmp/Client.swift"
 grep -q 'private let location = URL(fileURLWithPath: CommandLine.arguments\[2\])' "$tmp/Client.swift"
 sed 's/Bundle.main.object(forInfoDictionaryKey: "FriendsService") as? String/CommandLine.arguments[1] as String?/' Puck/CompanionTransport.swift >"$tmp/Transport.swift"
 xcrun swiftc -swift-version 5 -parse-as-library -j 1 Puck/NearbySession.swift Puck/LiveSession.swift "$tmp/"*.swift -o "$tmp/test"

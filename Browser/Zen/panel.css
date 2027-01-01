@@ -8,3 +8,5 @@ p {margin:0;color:#c4c7cb}
 button {background:#faf9f5;color:#18191b;border:0;border-radius:24px;font:inherit;font-weight:600;padding:10px 20px;cursor:pointer;width:100%}
 button:hover {background:#ccf7e9}
 footer {color:#a5a7ab;font-size:11px;margin-top:18px}
+#access:not(:empty){margin-top:14px;display:grid;gap:8px;color:#ccc}#access button{overflow-wrap:anywhere;background:#a4e8ce}
+summary{cursor:pointer}#access details button{margin-top:8px;background:#323537;color:white}

@@ -29,14 +29,16 @@ struct BrowserOption: Identifiable {
     static func installed() -> [Self] {
         let workspace = NSWorkspace.shared
         let target = URL(string:"https://example.org")!
-        let urls = workspace.urlsForApplications(toOpen:target)
+        let preferred = workspace.urlForApplication(toOpen:target)
+        let urls = [preferred].compactMap { $0 } + workspace.urlsForApplications(toOpen:target) +
+            (Array(engines.keys) + ["com.apple.Safari"]).compactMap { workspace.urlForApplication(withBundleIdentifier:$0) }
         var seen = Set<String>()
         return urls.compactMap { url -> Self? in
             guard let id = Bundle(url:url)?.bundleIdentifier, seen.insert(id).inserted else { return nil }
             return Self(id:id,name:url.deletingPathExtension().lastPathComponent,url:url,folder:engines[id])
         }.sorted {
             if $0.supported != $1.supported { return $0.supported }
-            if ($0.id == "app.zen-browser.zen") != ($1.id == "app.zen-browser.zen") { return $0.id == "app.zen-browser.zen" }
+            if ($0.url == preferred) != ($1.url == preferred) { return $0.url == preferred }
             return $0.name < $1.name
         }
     }

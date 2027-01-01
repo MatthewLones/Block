@@ -12,7 +12,7 @@ import Foundation
         precondition(relay.problem == nil)
         for try await command in FileHandle.standardInput.bytes.lines {
             switch command {
-            case "preview": relay.togglePreview()
+            case "configure": relay.update([],selected:["new.example.org","*.com"])
             case "lock": relay.update(["instagram.com","x.com","youtube.com","private.example.com"])
             case "unlock": relay.update([])
             default: return
@@ -31,13 +31,13 @@ def launch(program,*args):
     p=sp.Popen([root+'/'+program,*args],stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
     children.append(p)
     return p
-def receive(p,expected):
+def receive(p,expected,selected=[]):
     assert select.select([p.stdout],[],[],3)[0], 'Timed out awaiting browser'
     header=p.stdout.read(4)
     assert len(header)==4, (p.poll(),header)
     size=struct.unpack('<I',header)[0]
     assert 0 < size < 1024
-    assert json.loads(p.stdout.read(size))=={'blocked':expected}
+    assert json.loads(p.stdout.read(size))=={'blocked':expected,'selected':selected}
 try:
     first=launch('host')
     time.sleep(0.1)
@@ -45,7 +45,7 @@ try:
     app=launch('relay',root)
     receive(first,[])
     assert os.stat(root+'/tabs.sock').st_mode & 0o777 == 0o600
-    web=['instagram.com','x.com','youtube.com']
+    web=['instagram.com','private.example.com','x.com','youtube.com']
     app.stdin.write(b'lock\n')
     receive(first,web)
     hosts=[first]+[launch('host') for _ in range(4)]
@@ -57,11 +57,11 @@ try:
             app.stdin.write(command)
             for p in hosts: receive(p,sites)
             t.append((time.perf_counter()-start)*1000)
-    app.stdin.write(b'unlock\npreview\nlock\n')
+    app.stdin.write(b'configure\nunlock\n')
     for p in hosts:
+        receive(p,[],['new.example.org'])
         receive(p,[])
-        receive(p,['youtu.be','youtube-nocookie.com','youtube.com'])
-        receive(p,web)
+    print('Selected custom domain and invalid wildcard rejection passed.')
     hosts[0].stdin.close()
     hosts[0].wait(timeout=2)
     app.stdin.close()
@@ -73,7 +73,7 @@ try:
     receive(second,[])
     app.stdin.write(b'lock\n')
     receive(second,web)
-    print('Browser-first launch, five clients, 60 transitions, late join, preview interrupted by real lock, stale socket and relaunch passed.')
+    print('Browser-first launch, five clients, 60 transitions, late join, custom selection, stale socket and relaunch passed.')
     print('Local delivery to all five clients in ms: median %.2f, max %.2f' % (statistics.median(t),max(t)))
 finally:
     for p in children:

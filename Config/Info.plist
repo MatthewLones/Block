@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>FriendsService</key><string></string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>puckfocus</string></array></dict></array>
 <key>CFBundleDisplayName</key><string>Puck</string>
 <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
@@ -13,7 +14,7 @@
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>NSContactsUsageDescription</key><string>Choose the phone numbers to include in a recovery message. Puck only saves the people you select on this iPhone.</string>
-<key>NSCameraUsageDescription</key><string>Scan your printed Puck or take a fresh recovery photo when you choose.</string>
+<key>NSCameraUsageDescription</key><string>Scan a Mac pairing code or Paper Puck, or take a recovery photo when you choose.</string>
 <key>NFCReaderUsageDescription</key><string>Scan your NFC sticker to pair it, pause selected apps, or let them open again.</string>
 <key>UIUserInterfaceStyle</key><string>Dark</string>
 <key>UILaunchScreen</key><dict/>

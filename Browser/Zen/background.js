@@ -1,4 +1,5 @@
 "use strict";
+if (typeof importScripts === "function") importScripts("sites.js");
 // Ports stay inside the browser. Only a pause flag reaches each page.
 // The Mac has no channel for reading URLs or tab contents.
 const api = typeof browser !== "undefined" ? browser : chrome;
@@ -54,11 +55,12 @@ function connect() {
   try { bridge = api.runtime.connectNative("app.blockfocus.tabs"); }
   catch { offline(); return; }
   bridge.onDisconnect.addListener(() => { void api.runtime.lastError; offline(); });
-  bridge.onMessage.addListener(({blocked}) => {
+  bridge.onMessage.addListener(({blocked,selected}) => {
     if (!Array.isArray(blocked) || !blocked.every(s=>typeof s==="string")) return;
     retry = 1000;
     online = true;
     publish(blocked);
+    globalThis.puckSites?.(selected);
     badge.setBadgeText({text:blocked.length ? "ON" : ""});
     badge.setTitle({title:blocked.length ? "Puck · Focus active" : "Puck · Connected"});
   });
@@ -80,5 +82,5 @@ async function attachExisting() {
     } catch { /* page closed, navigated or withheld by the browser */ }
   }
 }
-if (api.scripting) api.runtime.onInstalled.addListener(attachExisting);
+if (api.runtime.getManifest().manifest_version === 3) api.runtime.onInstalled.addListener(attachExisting);
 else attachExisting();

@@ -9,7 +9,34 @@ async function nearby(data, phone, mac) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',context))
   return {nearbyKey:btoa(String.fromCharCode(...bytes))}
 }
-export async function companion(route, key, sql, data, now, notify=()=>{}) {
+export async function companion(route, key, sql, data, now, notify=()=>{}, db) {
+  // The QR carries only a one-use invitation. Neither device exposes its bearer key.
+  if (route === '/v1/desktop') {
+    const code = crypto.randomUUID().replaceAll('-','')
+    const result = await sql(`INSERT INTO desktop_invites(mac,code,expires)
+      SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM companions WHERE mac=?1 OR phone=?1)
+      ON CONFLICT(mac) DO UPDATE SET code=excluded.code,expires=excluded.expires RETURNING code`,
+      key,code,now+300).first()
+    return result ? answer({code}) : error('Already linked.',409)
+  }
+  if (route === '/v1/scan') {
+    if (typeof data.code !== 'string' || !/^[a-f0-9]{32}$/.test(data.code)) return error('Invalid pairing QR.')
+    // D1 executes the batch atomically, including consuming the invite.
+    const [previous,linked] = await db.batch([
+      sql('SELECT mac FROM companions WHERE phone=?',key),
+      sql(`INSERT INTO companions(phone,mac,updated)
+        SELECT ?1,d.mac,?3 FROM desktop_invites d WHERE d.code=?2 AND d.expires>?3 AND d.mac<>?1
+          AND NOT EXISTS(SELECT 1 FROM companions WHERE mac=d.mac OR phone=d.mac OR mac=?1)
+        ON CONFLICT(phone) DO UPDATE SET mac=excluded.mac,offer=NULL,deadline=NULL,updated=excluded.updated
+        RETURNING mac`,key,data.code,now),
+      sql('DELETE FROM desktop_invites WHERE code=? AND mac<>?',data.code,key)
+    ])
+    const mac = linked.results[0]?.mac
+    if (!mac) return error('Expired or already used. Refresh the QR on your Mac.',409)
+    const old = previous.results[0]?.mac
+    if (old && old !== mac) notify(old,'refresh')
+    return answer({linked:true,...await nearby(data,key,mac)})
+  }
   // Local deliveries may be ahead of D1. The phone verifies both the exact
   // start and the revision range of its own session before clearing Screen Time.
   if (route === '/v1/release') {

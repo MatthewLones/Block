@@ -13,7 +13,13 @@ struct Session: Identifiable, Codable {
 struct RecoveryContact: Identifiable, Codable, Equatable {
     let name: String
     let phone: String
+    var thumbnail: Data?
+    var numberLabel: String?
     var id: String { phone.filter { $0.isNumber } }
+
+    static func validList(_ contacts: [RecoveryContact]) -> Bool {
+        (1...10).contains(contacts.count) && Set(contacts.map(\.id)).count == contacts.count
+    }
 
     init?(name: String, number: String) {
         let raw = number.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,7 +34,7 @@ struct RecoveryContact: Identifiable, Codable, Equatable {
 }
 
 struct FocusMode: Codable {
-    let name: String
+    var name: String
     var emoji: String?
     var selection: FamilyActivitySelection
     var groups: [CategoryGroup]?
@@ -42,7 +48,7 @@ struct PuckData: Codable {
     var modeEmoji: String?
     func symbol(for name: String) -> String {
         let custom = name == mode ? modeEmoji : otherModes?.first(where: { $0.name == name })?.emoji
-        if let custom { return custom }
+        if let custom, !custom.isEmpty { return custom }
         switch name.lowercased() {
         case "home": return "🏡"
         case "work": return "💼"
@@ -56,9 +62,9 @@ struct PuckData: Codable {
     var otherModes: [FocusMode]?
     var mode: String { modeName ?? "Home" }
     var modeNames: [String] { ([mode] + (otherModes ?? []).map(\.name)).sorted() }
-    func permits(_ name: String, renaming: Bool = false) -> Bool {
+    func permits(_ name: String, renaming: Bool = false, original: String? = nil) -> Bool {
         !name.isEmpty && name.count <= 24 && !modeNames.contains {
-            !(renaming && $0 == mode) && $0.caseInsensitiveCompare(name) == .orderedSame
+            !(renaming && $0 == (original ?? mode)) && $0.caseInsensitiveCompare(name) == .orderedSame
         }
     }
 
@@ -95,7 +101,68 @@ struct PuckData: Codable {
     var welcomed = false
     var block: Data?
     var paper: Data?
-    var hasKey: Bool { block != nil || paper != nil }
+    struct NamedPuck: Codable, Identifiable, Equatable {
+        let id: Data
+        var name: String
+    }
+    // block and spare are only read for migration. Every physical Puck is a peer.
+    private var namedPucks: [NamedPuck]?
+    var pucks: [NamedPuck] {
+        get {
+            if let namedPucks { return namedPucks }
+            var list = [NamedPuck]()
+            if let block { list.append(NamedPuck(id: block, name: "My Puck")) }
+            if let spare, spare != block { list.append(NamedPuck(id: spare, name: "Spare")) }
+            return list
+        }
+        set { namedPucks = newValue; block = nil; spare = nil }
+    }
+    var hasKey: Bool { !pucks.isEmpty || paper != nil }
+    var reviewPermission: Bool?
+    var reviewSelection: Bool?
+    var reviewContacts: Bool?
+    // Local display choices only. No domain inference or network lookup.
+    var websiteIcons: [WebDomainToken:String]?
+    mutating func pruneWebsiteIcons() {
+        guard let saved = websiteIcons else { return }
+        var current = selection.webDomainTokens
+        for mode in otherModes ?? [] { current.formUnion(mode.selection.webDomainTokens) }
+        let retained = saved.filter { current.contains($0.key) }
+        websiteIcons = retained.isEmpty ? nil : retained
+    }
+
+    mutating func forgetPairings() {
+        guard started == nil else { return }
+        pucks = []
+        paper = nil
+        welcomed = false
+        reviewPermission = true
+        reviewSelection = true
+        reviewContacts = true
+    }
+
+    mutating func addPuck(_ id: Data, named name: String) -> Bool {
+        guard started == nil, !id.isEmpty, !pucks.contains(where: { $0.id == id }) else { return false }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var defaultName = "My Puck"
+        var index = 1
+        while pucks.contains(where: { $0.name == defaultName }) {
+            index += 1
+            defaultName = "Puck \(index)"
+        }
+        pucks.append(NamedPuck(id: id, name: trimmed.isEmpty ? defaultName : String(trimmed.prefix(24))))
+        return true
+    }
+
+    mutating func updatePuck(_ id: Data, name: String?) -> Bool {
+        guard started == nil, let i = pucks.firstIndex(where: { $0.id == id }) else { return false }
+        if let name {
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return false }
+            pucks[i].name = String(clean.prefix(24))
+        } else { pucks.remove(at: i) }
+        return true
+    }
     // Legacy friend codes are deliberately ignored. Only explicitly picked phone numbers can be messaged.
     var recoveryContacts: [RecoveryContact]?
     // Optional keys keep the original on-device pairing and history readable.
@@ -125,21 +192,28 @@ struct PuckData: Codable {
 }
 
 enum Scan: String, Identifiable {
-    case pair, replace, start, stop, check, spare
+    case pair, start, stop, check
     var id: String { rawValue }
+    var confirmation: String {
+        switch self {
+        case .start: "Focus started"
+        case .stop: "Focus ended"
+        case .pair: "Puck paired"
+        case .check: "Puck recognized"
+        }
+    }
     var prompt: String {
         switch self {
-        case .spare: "Scan a different sticker to save it as a spare for ending sessions."
-        case .pair, .replace: "Hold the top of your iPhone against one NFC sticker to pair it."
+        case .pair: "Hold the top of your iPhone against one NFC sticker to pair it."
         case .start: "Hold the top of your iPhone against your Puck to pause your apps."
-        case .stop: "Scan the same Puck to open your apps again."
+        case .stop: "Scan any paired Puck to open your apps again."
         case .check: "Hold the top of your iPhone against your Puck to test it."
         }
     }
 }
 
 @MainActor @Observable final class Model {
-    enum Step: Int { case welcome, permission, apps, pair, ready }
+    enum Step: Int { case welcome, permission, apps, contacts, pair, ready }
     private(set) var book = DayBook()
     private(set) var data = PuckData() {
         didSet {
@@ -147,17 +221,24 @@ enum Scan: String, Identifiable {
         }
     }
     private(set) var scanPulse = 0
-    func organize(_ group: CategoryGroup) {
-        guard canEditModes, data.selection.categoryTokens.contains(group.category) else { return }
+    private(set) var completedScan: Session?
+    func clearBadge(_ id: UUID) {
+        if completedScan?.id == id { completedScan = nil }
+    }
+    func organize(_ groups: [CategoryGroup]) {
+        guard canEditModes else { return }
         var next = data
-        next.groups = CategoryGroup.assign(group, in: next.groups ?? [], selection: next.selection)
+        let visible = CategoryGroup.resolved(next.groups ?? [], selection: next.selection,
+                                             known: (next.otherModes ?? []).flatMap { $0.groups ?? [] })
+        let selection = next.selection
+        next.groups = groups.reduce(visible) { CategoryGroup.assign($1, in: $0, selection: selection) }
+        next.refreshFolders()
         save(next)
     }
     private(set) var allowed = false
     var message: String?
     var working = false
     var picking = false
-    var creatingMode = false
     var choosingMode = false
     var profile = false
     var printing = false
@@ -166,9 +247,9 @@ enum Scan: String, Identifiable {
     var accountabilityPanel = false
     var recovery = false
     var showHelp = false
-    var confirmUnlock = false
-    var confirmReplace = false
-    var confirmRemoveSpare = false
+    var offerMac = false
+    var offerAfterPrint = false
+    private var pairingName = ""
     var confirmDelete = false
     var scan: Scan?
     var feedback = 0
@@ -181,6 +262,7 @@ enum Scan: String, Identifiable {
     func consume(_ event: UUID) {
         if turn == event { turn = nil }
     }
+    var pendingInvite: String?
     var page = Page.home
     private let reader = Reader()
     private let file: URL
@@ -191,8 +273,9 @@ enum Scan: String, Identifiable {
     var active: Bool { data.started != nil }
     var step: Step {
         if !data.welcomed { return .welcome }
-        if !allowed { return .permission }
-        if data.count == 0 { return .apps }
+        if !allowed || data.reviewPermission == true { return .permission }
+        if data.count == 0 || data.reviewSelection == true { return .apps }
+        if !active && (data.reviewContacts == true || !RecoveryContact.validList(data.recoveryContacts ?? [])) { return .contacts }
         if !data.hasKey { return .pair }
         return .ready
     }
@@ -220,14 +303,16 @@ enum Scan: String, Identifiable {
                 clear()
             }
         }
+        data.refreshFolders()
         book = DayBook(data.history)
         #if targetEnvironment(simulator) && DEBUG
         if testing && ProcessInfo.processInfo.arguments.contains("-historyFixture") {
             data = PuckData.sampleHistory()
             book = DayBook(data.history)
-            page = .activity
+            page = .metrics
         }
         allowed = data.access
+        if testing && ProcessInfo.processInfo.arguments.contains("-previewMacPanel") { offerMac = true }
         #else
         subscription = AuthorizationCenter.shared.$authorizationStatus.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -264,7 +349,7 @@ enum Scan: String, Identifiable {
         next.otherModes = nil
         next.modeName = nil
         next.modeEmoji = nil
-        creatingMode = false
+        profile = false
         choosingMode = false
         next.groups = nil
         next.selection = FamilyActivitySelection(includeEntireCategory: true)
@@ -275,7 +360,20 @@ enum Scan: String, Identifiable {
         save(next, mustRelease: true)
     }
 
+    func keepPermission() {
+        guard allowed else { return }
+        var next = data
+        next.reviewPermission = nil
+        save(next)
+    }
+    func keepSelection() {
+        guard canEditModes, data.count > 0 else { return }
+        var next = data
+        next.reviewSelection = nil
+        save(next)
+    }
     func requestAccess() async {
+        defer { if allowed && data.reviewPermission == true { keepPermission() } }
         guard !working else { return }
         working = true
         defer { working = false }
@@ -309,12 +407,28 @@ enum Scan: String, Identifiable {
         if save(next) { feedback += 1 }
     }
 
-    func renameMode(_ name: String, emoji: String) {
-        guard canEditModes, data.permits(name, renaming: true) else { return }
+    func renameMode(_ name: String, emoji: String, original: String) {
+        guard canEditModes, data.permits(name, renaming: true, original: original) else { return }
         var next = data
-        next.modeName = name
-        next.modeEmoji = emoji
+        if original == data.mode {
+            next.modeName = name
+            next.modeEmoji = emoji
+        } else if let i = next.otherModes?.firstIndex(where: { $0.name == original }) {
+            next.otherModes?[i].name = name
+            next.otherModes?[i].emoji = emoji
+        } else { return }
         save(next)
+    }
+
+    func deleteMode(_ name: String) {
+        guard canEditModes, data.modeNames.count > 1 else { return }
+        if name == data.mode, let next = data.otherModes?.first {
+            switchMode(next.name, discard: true)
+        } else {
+            var next = data
+            next.otherModes?.removeAll { $0.name == name }
+            save(next)
+        }
     }
 
     func select(_ choice: FamilyActivitySelection, groups: [CategoryGroup], examples: Set<String> = [],
@@ -326,8 +440,10 @@ enum Scan: String, Identifiable {
             next.beginMode(name)
             next.modeEmoji = emoji
         }
+        next.reviewSelection = nil
         next.selection = choice
         next.groups = groups
+        next.refreshFolders(previous: data.groups ?? [])
         #if targetEnvironment(simulator) && DEBUG
         next.examples = examples
         #endif
@@ -341,15 +457,27 @@ enum Scan: String, Identifiable {
     }
 
     func setPaper(_ digest: Data?) -> Bool {
-        guard canEditModes, digest != nil || data.block != nil else { return false }
+        guard canEditModes else { return false }
         var next = data
         next.paper = digest
-        return save(next)
+        guard save(next) else { return false }
+        if !next.hasKey { profile = false; page = .home }
+        return true
+    }
+
+    func setWebsiteIcon(_ icon: String?, token: WebDomainToken) {
+        guard canEditModes, data.selection.webDomainTokens.contains(token) else { return }
+        var next = data
+        var icons = data.websiteIcons ?? [:]
+        icons[token] = icon
+        next.websiteIcons = icons
+        if save(next) { feedback += 1 }
     }
 
     func setAccountability(_ contacts: [RecoveryContact]) -> Bool {
-        guard canEditModes, contacts.count <= 10, Set(contacts.map(\.id)).count == contacts.count else { return false }
+        guard canEditModes, RecoveryContact.validList(contacts) else { return false }
         var next = data
+        next.reviewContacts = nil
         next.recoveryContacts = contacts
         return save(next)
     }
@@ -371,12 +499,13 @@ enum Scan: String, Identifiable {
         return true
     }
 
-    func read(_ action: Scan) {
+    func read(_ action: Scan, name: String = "") {
         guard scan == nil, allowed, !working else { return }
         turn = nil
+        pairingName = name
         scan = action
         #if !(targetEnvironment(simulator) && DEBUG)
-        reader.start(message: action.prompt) { [weak self] result in
+        reader.start(message: action.prompt, confirmation: action.confirmation) { [weak self] result in
             guard let self else { return "Reopen Puck to try again." }
             let error = self.finish(result)
             if let error { self.message = error }
@@ -396,23 +525,18 @@ enum Scan: String, Identifiable {
             guard allowed, data.count > 0 else { return "Allow Screen Time and choose your apps again." }
             var next = data
             let now = Date()
-            if action == .spare {
-                guard !active, let main = data.block, data.spare == nil else { return "Finish your session or remove your existing spare first." }
-                guard main != uid else { return "That’s your main Puck. Use a second sticker for your spare." }
-                next.spare = uid
-                guard save(next) else { return message }
-                message = "Spare paired. Keep it somewhere safe. It can only end a session."
-            } else if action == .pair || action == .replace {
+            if action == .pair {
                 guard !active else { return "Finish your session first." }
-                if uid == next.spare { next.spare = nil }
-                next.block = uid
-                guard save(next) else { return message }
-                page = .home
-                message = action == .pair ? "Your Puck is paired. Scan it again when you’re ready to pause your apps." : "Your new Puck is paired."
+                if let existing = data.pucks.first(where: { $0.id == uid }) {
+                    return existing.name + " is already paired."
+                }
+                let firstPairing = !data.hasKey
+                guard next.addPuck(uid, named: pairingName), save(next) else { return message ?? "Couldn’t add Puck." }
+                if !profile { page = .home }
+                if firstPairing && !MacSync.shared.enabled { offerMac = true }
+                else { message = (next.pucks.last?.name ?? "Puck") + " is paired." }
             } else {
-                let usingSpare = uid == data.spare
-                if usingSpare && action == .start { return "A spare can only end a session. Scan your main Puck to start." }
-                guard uid == data.block || usingSpare else { return "That’s a different sticker. Scan the Puck you paired with this iPhone." }
+                guard let puck = data.pucks.first(where: { $0.id == uid }) else { return "This Puck isn’t paired with your iPhone." }
                 switch action {
                 case .start where !active:
                     next.started = now
@@ -421,7 +545,7 @@ enum Scan: String, Identifiable {
                 case .stop where active:
                     end(emergency: false)
                 case .check:
-                    message = usingSpare ? "This is your spare. It can end an active session." : "This is your paired Puck. Your apps haven’t changed."
+                    message = puck.name + " is paired. Your apps haven’t changed."
                 default: return "Your session changed. Please try again."
                 }
             }
@@ -437,14 +561,16 @@ enum Scan: String, Identifiable {
         var next = data
         next.end(at: Date(), emergency: emergency)
         save(next, mustRelease: true)
+        completedScan = emergency ? nil : next.history.first
+        profile = false
         page = .home
     }
 
-    func removeSpare() {
-        guard !active, scan == nil else { return }
+    func editPuck(_ id: Data, name: String?) {
+        guard canEditModes else { return }
         var next = data
-        next.spare = nil
-        save(next)
+        guard next.updatePuck(id, name: name), save(next) else { return }
+        if !next.hasKey { profile = false; page = .home }
     }
 
     func deleteData() {
@@ -453,6 +579,7 @@ enum Scan: String, Identifiable {
         clear()
         if save(PuckData()) {
             LocalProfile.shared.reset()
+            profile = false
             page = .home
             #if targetEnvironment(simulator) && DEBUG
             allowed = false
@@ -477,7 +604,9 @@ enum Scan: String, Identifiable {
     }
 
     @discardableResult
-    private func save(_ next: PuckData, mustRelease: Bool = false) -> Bool {
+    private func save(_ updated: PuckData, mustRelease: Bool = false) -> Bool {
+        var next = updated
+        next.pruneWebsiteIcons()
         do {
             try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
             data = next
@@ -498,9 +627,10 @@ private extension PuckData {
     static func sampleHistory() -> PuckData {
         var sample = PuckData()
         sample.welcomed = true
+        sample.recoveryContacts = [RecoveryContact(name: "Test", number: "6135550100")!]
         sample.access = true
         sample.examples = ["Social"]
-        sample.block = Data([1,2,3,4,5,6,7])
+        _ = sample.addPuck(Data([1,2,3,4,5,6,7]), named: "Demo")
         let today = Calendar.current.startOfDay(for: Date())
         for i in 0..<730 where i < 5 || i % 4 != 1 {
             let day = Calendar.current.date(byAdding: .day, value: -i, to: today)!

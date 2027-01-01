@@ -19,7 +19,7 @@ for name in Mozilla Chrome Edge; do
     plutil -convert json "$dir/manifest.json"
   fi
   cp Browser/LICENSE "$dir/LICENSE"
-  (cd "$dir" && zip -q -X "$tmp/$name.zip" LICENSE manifest.json background.js pause.js icon.png panel.css panel.html panel.js)
+  (cd "$dir" && zip -q -X "$tmp/$name.zip" LICENSE manifest.json sites.js background.js pause.js icon.png panel.css panel.html panel.js)
   mv "$tmp/$name.zip" "$dest/$name.zip"
 done
 (cd "$dest" && shasum -a 256 Mozilla.zip Chrome.zip Edge.zip >SHA256SUMS)

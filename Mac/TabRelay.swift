@@ -5,7 +5,6 @@ import Darwin
 // One per-user Unix socket. The native host announces only its browser PID.
 // Focus flows in one direction. No access to DNS, session keys or tab data.
 @MainActor final class TabRelay: ObservableObject {
-    static let supported:Set<String> = ["youtube.com","youtube-nocookie.com","youtu.be","instagram.com","x.com","twitter.com"]
     @Published private(set) var browsers = Set<String>()
     @Published private(set) var problem:String?
     #if !RELAY_TEST
@@ -20,22 +19,7 @@ import Darwin
     private var listener: DispatchSourceRead?
     private var clients = [Int32:DispatchSourceRead]()
     private var identities = [Int32:String]()
-    @Published private(set) var preview = false
-    private var expiry:Task<Void,Never>?
-    private var real = Set<String>()
-    func supportedSelection(_ domains:Set<String>) -> Set<String> { domains.intersection(Self.supported) }
-    func togglePreview(_ domain:String = "youtube.com") {
-        guard real.isEmpty, Self.supported.contains(domain) else { return }
-        expiry?.cancel()
-        preview.toggle()
-        publish(preview ? Set([domain] + (Rules.aliases[domain] ?? [])) : real)
-        if preview {
-            expiry = Task { [weak self] in
-                do { try await Task.sleep(for:.seconds(30)) } catch { return }
-                if self?.preview == true { self?.togglePreview() }
-            }
-        }
-    }
+    private var selected = Set<String>()
     private var blocked = Set<String>()
     private let path: String
     init(directory:URL = URL.applicationSupportDirectory.appending(path:"BlockCompanion")) {
@@ -123,22 +107,19 @@ import Darwin
         identities.removeValue(forKey:fd)
         refreshBrowsers()
     }
-    func update(_ domains:Set<String>) {
-        real = supportedSelection(domains)
-        expiry?.cancel()
-        if preview { preview = false }
-        publish(real)
-    }
-    private func publish(_ next:Set<String>) {
-        guard next != blocked else { return }
+    func update(_ domains:Set<String>, selected configured:Set<String> = []) {
+        let next = domains.filter(Rules.valid)
+        let selection = configured.filter(Rules.valid)
+        guard next != blocked || selection != selected else { return }
         blocked = next
+        selected = selection
         #if !RELAY_TEST
-        safari.update(next)
+        safari.update(next,configured:selection)
         #endif
         for fd in Array(identities.keys) { send(fd) }
     }
     private func send(_ fd:Int32) {
-        guard let data = try? JSONEncoder().encode(["blocked":blocked.sorted()]) else { return }
+        guard let data = try? JSONEncoder().encode(["blocked":blocked.sorted(), "selected":selected.sorted()]) else { return }
         var length = UInt32(data.count).littleEndian
         var packet = withUnsafeBytes(of:&length) { Data($0) }
         packet.append(data)

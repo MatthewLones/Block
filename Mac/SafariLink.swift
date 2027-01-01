@@ -11,6 +11,7 @@ import SafariServices
     private var available = false
     private var revision = 0
     private var selection = Set<String>()
+    private var domains = Set<String>()
     func start() {
         guard Self.bundled else { return }
         let center = NSWorkspace.shared.notificationCenter
@@ -30,16 +31,17 @@ import SafariServices
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier:Self.id) { [weak self] state,_ in
             guard let self else { return }
             available = state?.isEnabled == true
-            update(selection)
+            update(selection,configured:domains)
         }
     }
-    func update(_ sites:Set<String>) {
+    func update(_ sites:Set<String>,configured:Set<String>) {
+        domains = configured
         revision += 1
         let attempt = revision
         selection = sites
         guard available, let url = SafariState.url else { onChange?(false); return }
         do {
-            let snapshot = SafariState(pid:getpid(),blocked:sites.sorted())
+            let snapshot = SafariState(pid:getpid(),blocked:sites.sorted(),selected:domains.sorted())
             try JSONEncoder().encode(snapshot).write(to:url,options:.atomic)
         } catch { onChange?(false); return }
         // dispatchMessage can open Safari. Never start a closed browser for sync.

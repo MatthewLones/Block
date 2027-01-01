@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Puck \u2014 Pause tabs",
-  "version": "0.4.0",
-  "description": "Pause YouTube, Instagram and X in place during focus sessions. Requires Puck for Mac.",
+  "version": "0.5.0",
+  "description": "Pause selected websites in place during focus sessions. Requires Puck for Mac.",
   "browser_specific_settings": {
     "gecko": {
       "id": "tabs@blockfocus.app",
@@ -19,12 +19,14 @@
   },
   "background": {
     "scripts": [
+      "sites.js",
       "background.js"
     ],
     "persistent": true
   },
   "permissions": [
     "nativeMessaging",
+    "scripting",
     "*://*.instagram.com/*",
     "*://*.x.com/*",
     "*://*.twitter.com/*",
@@ -53,5 +55,12 @@
     "default_icon": "icon.png",
     "default_title": "Puck \u00b7 Connecting",
     "default_popup": "panel.html"
+  },
+  "optional_permissions": [
+    "*://*/*"
+  ],
+  "options_ui": {
+    "page": "panel.html",
+    "open_in_tab": true
   }
 }

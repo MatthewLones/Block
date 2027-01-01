@@ -24,8 +24,8 @@ function check() {
       clearTimeout(timeout);
       if (!online) return offline();
       title.textContent = active ? "Focus active" : "Mac connected";
-      info.textContent = active ? "Selected pages are paused. Scan again to return to them." :
-        "Ready for your next scan. Choose sites or run a 30-second test in Websites on your Mac.";
+      info.textContent = active ? "Scan again to return to your tabs." :
+        "Choose websites in Puck for Mac.";
     });
     port.onDisconnect.addListener(() => {
       void ext.runtime.lastError;
@@ -35,3 +35,42 @@ function check() {
 }
 document.querySelector("button").addEventListener("click",check);
 check();
+
+const access = document.querySelector("#access");
+const permissions = ext.runtime.connect({name:"site-access"});
+permissions.onMessage.addListener(({pending,approved=[],error})=>{
+  access.replaceChildren();
+  if (error) { access.textContent = error; return; }
+  for (const host of pending) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Allow " + host;
+    button.addEventListener("click",async()=>{
+      try {
+        const ok = await ext.permissions.request({origins:["*://*."+host+"/*"]});
+        if (ok) permissions.postMessage("refresh");
+        else button.textContent = "Try again · "+host;
+      } catch { button.textContent = "Check permissions · "+host; }
+    });
+    access.append(button);
+  }
+  if (approved.length) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Website permissions";
+    details.append(summary);
+    for (const host of approved) {
+      const button = document.createElement("button");
+      button.textContent = "Revoke " + host;
+      button.addEventListener("click", async()=>{
+        try {
+          const removed = await ext.permissions.remove({origins:["*://*."+host+"/*"]});
+          if (removed) permissions.postMessage("refresh");
+          else button.textContent = "Check browser settings · " + host;
+        } catch { button.textContent = "Check browser settings · " + host; }
+      });
+      details.append(button);
+    }
+    access.append(details);
+  }
+});

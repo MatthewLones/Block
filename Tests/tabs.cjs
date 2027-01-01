@@ -43,6 +43,15 @@ function setup(index,url) {
     assert.equal(d.querySelector("textarea").value,"draft");
   }};
 }
+const custom=setup(8,"https://work.example.org/keep?draft=1");
+const lookalike=setup(9,"https://example.org.fake.test/");
+host.onMessage.send({blocked:["example.org"],selected:["example.org"]});
+custom.check(true);
+lookalike.check(false);
+host.onMessage.send({blocked:[],selected:["example.org"]});
+custom.check(false);
+custom.w.close();
+lookalike.w.close();
 const tabs=Array.from({length:5},(_,i)=>setup(i,"https://www.youtube.com/watch?v="+i));
 const other=setup(6,"https://youtube.com.example.org/");
 const on=()=>host.onMessage.send({blocked:["youtube.com"]});

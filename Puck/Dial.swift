@@ -108,7 +108,7 @@ struct PuckFace: View {
 
 /// Orthographic projection. Both halves roll about the horizontal axis
 /// through their centres. The inset and the base travel with each solid.
-private struct TurningPuck: View {
+struct TurningPuck: View {
     let locked: Bool
     let progress: Double
 

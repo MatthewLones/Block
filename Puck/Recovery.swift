@@ -4,26 +4,45 @@ import ContactsUI
 import MessageUI
 
 private struct PickNumber: UIViewControllerRepresentable {
-    let picked: (RecoveryContact?) -> Void
+    let picked: ([RecoveryContact], Bool) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(picked) }
     func makeUIViewController(context: Context) -> CNContactPickerViewController {
         let picker = CNContactPickerViewController()
         picker.delegate = context.coordinator
-        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
         picker.predicateForEnablingContact = NSPredicate(format:"phoneNumbers.@count > 0")
-        picker.predicateForSelectionOfContact = NSPredicate(value:false)
-        picker.predicateForSelectionOfProperty = NSPredicate(format:"key == %@", CNContactPhoneNumbersKey)
+        picker.predicateForSelectionOfContact = NSPredicate(value:true)
         return picker
     }
     func updateUIViewController(_ vc: CNContactPickerViewController, context: Context) {}
     final class Coordinator: NSObject, CNContactPickerDelegate {
-        let picked: (RecoveryContact?) -> Void
-        init(_ picked: @escaping (RecoveryContact?) -> Void) { self.picked = picked }
-        func contactPickerDidCancel(_ picker: CNContactPickerViewController) { picked(nil) }
-        func contactPicker(_ picker: CNContactPickerViewController, didSelect property: CNContactProperty) {
-            guard let phone = property.value as? CNPhoneNumber else { picked(nil); return }
-            let name = CNContactFormatter.string(from:property.contact, style:.fullName) ?? ""
-            picked(RecoveryContact(name:name,number:phone.stringValue))
+        let picked: ([RecoveryContact], Bool) -> Void
+        init(_ picked: @escaping ([RecoveryContact], Bool) -> Void) { self.picked = picked }
+        func contactPickerDidCancel(_ picker: CNContactPickerViewController) { picked([], true) }
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
+            let name = CNContactFormatter.string(from:contact, style:.fullName) ?? ""
+            var thumbnail:Data?
+            if contact.isKeyAvailable(CNContactThumbnailImageDataKey),
+               let data = contact.thumbnailImageData, let image = UIImage(data:data) {
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let size = CGSize(width:120,height:120)
+                thumbnail = UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                    image.draw(in:CGRect(origin:.zero,size:size))
+                }.jpegData(compressionQuality:0.8)
+            }
+            let numbers = contact.phoneNumbers
+            let mobile = numbers.filter { $0.label == CNLabelPhoneNumberMobile || $0.label == CNLabelPhoneNumberiPhone }
+            // Never guess between two possible recipients of a private photo.
+            let candidates = mobile.count == 1 ? mobile : numbers
+            var seen = Set<String>()
+            let options = candidates.compactMap { entry -> RecoveryContact? in
+                guard var person = RecoveryContact(name:name,number:entry.value.stringValue),
+                      seen.insert(person.id).inserted else { return nil }
+                person.thumbnail = thumbnail
+                person.numberLabel = entry.label.map { CNLabeledValue<CNPhoneNumber>.localizedString(forLabel:$0) }
+                return person
+            }
+            picked(options, false)
         }
     }
 }
@@ -31,31 +50,78 @@ private struct PickNumber: UIViewControllerRepresentable {
 private struct RecipientRow: View {
     let contact: RecoveryContact
     var body: some View {
-        HStack {
-            Image(systemName:"person.crop.circle.fill").font(.title).foregroundStyle(Style.mint)
-            VStack(alignment:.leading,spacing:4) {
+        HStack(spacing:13) {
+            Avatar(name:contact.name,size:46,photo:contact.thumbnail.flatMap { UIImage(data:$0) })
+            VStack(alignment:.leading,spacing:3) {
                 Text(contact.name).font(.headline).lineLimit(1)
-                Text(contact.phone).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                if let label = contact.numberLabel {
+                    Text(label.capitalized).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
             Spacer()
         }.privacySensitive()
     }
 }
 
+private struct RecoveryMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var sent = false
+    var body: some View {
+        ZStack {
+            Circle().fill(Style.mint.opacity(0.1))
+            Image(systemName:sent ? "lock.open.fill" : "lock.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.system(size:31,weight:.medium))
+            Image(systemName:"message.fill").font(.system(size:17))
+                .foregroundStyle(Style.ink).frame(width:33,height:33)
+                .background(Style.mint,in:Circle()).offset(x:29,y:26)
+                .scaleEffect(sent ? 1 : 0.65)
+        }.frame(width:76,height:76).foregroundStyle(Style.mint).accessibilityHidden(true)
+        .task {
+            if reduced { sent = true; return }
+            do { try await Task.sleep(for:.milliseconds(520)) } catch { return }
+            withAnimation(.spring(response:0.46,dampingFraction:0.66)) { sent = true }
+        }
+    }
+}
+
 struct AccountabilityPanel: View {
+    var onboarding = false
+    var advance: (() -> Void)?
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var selected = [RecoveryContact]()
     @State private var picking = false
+    @State private var choices = [RecoveryContact]()
+    @State private var choosing = false
+
+    private func add(_ contact:RecoveryContact) {
+        if let index = selected.firstIndex(where:{ $0.id == contact.id }) {
+            selected[index] = contact
+            error = "Updated \(contact.name)."
+        } else if selected.count < 10 {
+            selected.append(contact)
+            error = nil
+        }
+    }
     @State private var error: String?
 
     var body: some View {
         VStack(spacing:18) {
-            PanelHeader(title:"Accountability") { dismiss() }
+            if onboarding {
+                HStack { SetupProgress(step: .contacts); Spacer() }.frame(height:44).padding(.top,10)
+            } else {
+                PanelHeader(title:"Accountability", simple:true) { dismiss() }
+            }
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    Text("Choose up to 10 people who agree to receive a selfie if you need an emergency unlock. They don’t need Puck.")
-                        .foregroundStyle(.secondary)
+                    if onboarding {
+                        RecoveryMark().padding(.top,14)
+                        Text("Emergency contacts").font(Style.heading(42)).tracking(-1.1)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    Text("Lost your Puck? Send a selfie to your emergency contacts to unlock.")
+                        .font(.title3).fixedSize(horizontal:false, vertical:true)
                     ForEach(selected) { contact in
                         HStack {
                             RecipientRow(contact:contact)
@@ -65,35 +131,57 @@ struct AccountabilityPanel: View {
                         }.plate()
                     }
                     if selected.count < 10 {
-                        Action("Add contact","person.badge.plus",light:false) { picking = true }
+                        Action("Add contact","person.badge.plus",light:false) {
+                            error = nil
+                            #if DEBUG && targetEnvironment(simulator)
+                            if ProcessInfo.processInfo.arguments.contains("-uiTest") {
+                                let i = selected.count
+                                if let contact = RecoveryContact(name:"Test contact " + String(i+1), number:"613555010" + String(i)) {
+                                    selected.append(contact)
+                                }
+                                return
+                            }
+                            #endif
+                            choices = []
+                            picking = true
+                        }
                     }
                     if let error { Text(error).foregroundStyle(Style.mint) }
-                    Text(selected.count > 1 ? "One group message. Everyone may see the other numbers and replies. Only add people who agree to this." : "Saved only on this iPhone. You review the photo and tap Send in Messages.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if selected.count > 1 {
+                        Text("Group messages share numbers and replies.").font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
-            Action(selected.isEmpty ? "Keep recovery private" : "Save contacts (\(selected.count))","checkmark") {
-                if model.setAccountability(selected) { dismiss() }
-                else { error = "Couldn’t save contacts. Try again between sessions." }
-            }
+            Label("Adding contacts won’t notify them.", systemImage:"bell.slash")
+                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Action(onboarding ? "Continue" : "Save contacts", onboarding ? "arrow.right" : "checkmark") {
+                guard model.setAccountability(selected) else {
+                    error = "Couldn’t save contacts. Try again between sessions."
+                    return
+                }
+                if onboarding { advance?() } else { dismiss() }
+            }.disabled(!RecoveryContact.validList(selected) || !model.canEditModes)
         }.padding(.horizontal,20).padding(.bottom,18)
             .task { selected = model.data.recoveryContacts ?? [] }
-            .sheet(isPresented:$picking) {
-                PickNumber { contact in
+            .sheet(isPresented:$picking,onDismiss:{ choosing = !choices.isEmpty }) {
+                PickNumber { contacts, cancelled in
                     picking = false
-                    guard let contact else { error = "Choose a phone number without an extension."; return }
-                    guard !selected.contains(where:{ $0.id == contact.id }) else {
-                        error = "That number is already selected."
-                        return
-                    }
-                    error = nil
-                    if selected.count < 10 { selected.append(contact) }
+                    guard !cancelled else { return }
+                    if contacts.isEmpty { error = "Choose a number without an extension." }
+                    else if contacts.count == 1 { add(contacts[0]) }
+                    else { choices = contacts }
                 }
+            }
+            .confirmationDialog("Which number?",isPresented:$choosing,titleVisibility:.visible) {
+                ForEach(choices) { contact in
+                    Button((contact.numberLabel ?? "Phone") + " · " + contact.phone) { add(contact); choices = [] }
+                }
+                Button("Cancel",role:.cancel) { choices = [] }
             }
     }
 }
 
-private struct MessageDraft: UIViewControllerRepresentable {
+struct MessageDraft: UIViewControllerRepresentable {
     let controller: MFMessageComposeViewController
     let finished: (MessageComposeResult) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(finished) }
@@ -116,7 +204,6 @@ struct RecoveryPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var camera = false
     @State private var photo: Data?
-    @State private var fallback = false
     @State private var problem: String?
     @State private var draft: MFMessageComposeViewController?
     @State private var composing = false
@@ -134,7 +221,7 @@ struct RecoveryPanel: View {
                             .clipShape(RoundedRectangle(cornerRadius:22)).privacySensitive()
                         Button("Retake") { self.photo = nil; camera = true }.foregroundStyle(Style.mint)
                     }
-                    Text("Take a fresh selfie, then tap Send in Messages to end this session.")
+                    Text(contacts.isEmpty ? "Scan a paired Puck to end this session." : "Send a selfie to unlock.")
                     ForEach(contacts) { contact in RecipientRow(contact:contact) }
                     if contacts.count > 1 {
                         Text("Group message · Recipients may see each other’s numbers and replies.").font(.footnote).foregroundStyle(.secondary)
@@ -151,12 +238,10 @@ struct RecoveryPanel: View {
                         guard messagesReady() else { return }
                         if UIImagePickerController.isCameraDeviceAvailable(.front),
                            await AVCaptureDevice.requestAccess(for:.video) { problem = nil; camera = true }
-                        else { problem = "Camera unavailable. You can unlock privately." }
+                        else { problem = "Allow camera access in Settings or scan your Puck." }
                     }
-                }
+                }.disabled(contacts.isEmpty || !model.active)
             }
-            Button("I need a private unlock") { fallback = true }
-                .foregroundStyle(.secondary).frame(minHeight:44)
         }.padding(.horizontal,20).padding(.bottom,12)
             .fullScreenCover(isPresented:$camera) {
                 FreshPhoto { result in
@@ -176,22 +261,18 @@ struct RecoveryPanel: View {
                 if let draft {
                     MessageDraft(controller:draft) { result in
                         sent = result == .sent
-                        if result == .failed { problem = "Messages couldn’t send. Try again or unlock privately." }
+                        if result != .sent { problem = "Still focused. If Screen Time blocked Messages, check Communication Limits or scan your Puck." }
                         composing = false
                     }.ignoresSafeArea().interactiveDismissDisabled()
                 }
             }
-            .alert("Unlock without sending?",isPresented:$fallback) {
-                Button("Cancel",role:.cancel) {}
-                Button("Unblock now",role:.destructive) { photo = nil; model.end(emergency:true); dismiss() }
-            } message: { Text("Use this if sharing is unsafe or unavailable. No new message will be sent.") }
     }
 
     private func messagesReady() -> Bool {
         guard MFMessageComposeViewController.canSendText(),
               MFMessageComposeViewController.canSendAttachments(),
               MFMessageComposeViewController.isSupportedAttachmentUTI("public.jpeg") else {
-            problem = "Photo messages are unavailable. Check Messages or use a private unlock."
+            problem = "Photo messages are unavailable. Check Messages or scan your Puck."
             return false
         }
         return true

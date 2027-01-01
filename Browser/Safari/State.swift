@@ -5,6 +5,7 @@ import Foundation
 struct SafariState: Codable {
     let pid:Int32
     let blocked:[String]
+    let selected:[String]?
     static var url:URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey:"TabGroup") as? String else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:group)?

@@ -35,7 +35,7 @@ private struct CropControl: View {
     @Binding var crop: Crop
     @GestureState private var factor: CGFloat = 1
     @GestureState private var drag = CGSize.zero
-    private let side: CGFloat = 204
+    let side: CGFloat
 
     var body: some View {
         let preview = Crop(zoom: crop.zoom * factor, x: crop.x + drag.width / side, y: crop.y + drag.height / side)
@@ -69,6 +69,40 @@ private struct CropControl: View {
     }
 }
 
+private struct PhotoDraft: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let crop: Crop
+}
+
+private struct PhotoEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+    @State var crop: Crop
+    var commit: (Crop) -> Void
+    var body: some View {
+        GeometryReader { bounds in
+            VStack(spacing: 20) {
+                HStack {
+                    Button("Cancel") { dismiss() }.frame(minHeight: 44)
+                    Spacer()
+                    Button("Reset") { crop = Crop() }.foregroundStyle(Style.mint).frame(minHeight: 44)
+                }
+                Spacer(minLength: 0)
+                Text("Move and scale").font(Style.heading(32))
+                CropControl(image: image, crop: $crop,
+                            side: min(380, bounds.size.width - 44, max(120, bounds.size.height - 310)))
+                Spacer(minLength: 0)
+                Action("Use photo", "checkmark") {
+                    commit(crop.bounded(image.size))
+                    dismiss()
+                }
+            }.padding(.horizontal, 20).padding(.bottom, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.background(Style.ink.ignoresSafeArea()).preferredColorScheme(.dark)
+    }
+}
+
 struct EditProfile: View {
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -77,34 +111,68 @@ struct EditProfile: View {
     @State var photo: UIImage?
     @State var crop: Crop
     @State private var item: PhotosPickerItem?
+    @State private var draft: PhotoDraft?
+    @State private var changed = false
     @State private var error: String?
     @State private var loading = false
     @State private var deleting = false
     @State private var store = Friends.shared
+    @State private var shareDays = false
+    @State private var shareLive = false
+    @State private var shareStats = false
+    @State private var saving = false
     private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: some View {
         VStack(spacing: 18) {
             PanelHeader(title: "Edit profile") { dismiss() }
             ScrollView {
                 VStack(spacing: 16) {
-                    if let photo { CropControl(image: photo, crop: $crop) }
-                    HStack(spacing: 22) {
+                    if let photo {
+                        CropImage(image: photo, crop: crop, side: 126).clipShape(Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.16)))
+                    } else { Avatar(name: name, size: 126) }
+                    HStack(spacing: 12) {
                         PhotosPicker(selection: $item, matching: .images) {
-                            VStack(spacing: 10) {
-                                if photo == nil { Avatar(name: name, size: 114) }
-                                Label(photo == nil ? "Choose photo" : "Change photo", systemImage: "camera.fill")
-                                    .foregroundStyle(Style.mint).frame(minHeight: 44)
-                            }
-                        }.buttonStyle(PuckPress())
-                        if photo != nil {
-                            Button("Remove") { photo = nil; item = nil; crop = Crop() }.foregroundStyle(.secondary)
+                            Label(photo == nil ? "Choose photo" : "Change photo", systemImage: "photo")
+                                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48).puckGlass()
                         }
+                        if let photo {
+                            Button { draft = PhotoDraft(image: photo, crop: crop) } label: {
+                                Label("Adjust crop", systemImage: "crop").padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48).puckGlass()
+                            }
+                        }
+                    }.font(.subheadline.weight(.semibold)).buttonStyle(PuckPress()).disabled(loading)
+                    if photo != nil {
+                        Button("Remove photo") {
+                            photo = nil; item = nil; crop = Crop(); changed = true
+                        }.font(.footnote).foregroundStyle(.secondary).disabled(loading)
                     }
                     if loading { ProgressView() }
                     if let error { Text(error).font(.footnote).foregroundStyle(Style.mint) }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Display name").font(.subheadline).foregroundStyle(.secondary)
                         PuckField(placeholder: "Your name", value: $name)
+                    }
+                    if let handle = store.username {
+                        HStack { Text("Username").foregroundStyle(.secondary); Spacer(); Text("@" + handle) }
+                            .font(.subheadline)
+                    }
+                    if store.code != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Live focus status", isOn: $shareLive).tint(Style.mint).font(.headline)
+                            Text("Show a dot to accepted friends while you’re focusing. It fades if Puck stops checking in.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            Divider().padding(.vertical, 6)
+                            Toggle("Share daily activity", isOn: $shareDays).tint(Style.mint).font(.headline)
+                            Text("Accepted friends can see 13 weeks of daily focus minutes. Apps and session times stay private.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            if shareDays {
+                                Divider().padding(.vertical, 6)
+                                Toggle("Share highlights", isOn: $shareStats).tint(Style.mint).font(.headline)
+                                Text("Also share all-time totals, records and earned medals with accepted friends.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical, 8)
                     }
                     if store.enrolled {
                         if deleting {
@@ -128,14 +196,36 @@ struct EditProfile: View {
                 }.padding(.top, 10)
             }.scrollDismissesKeyboard(.interactively)
             Action("Save changes", "checkmark") {
-                do {
-                    try LocalProfile.shared.save(photo, crop: crop)
-                    saved = clean
-                    Task { await store.update(model) }
-                    dismiss()
-                } catch { self.error = "Couldn’t save the photo. Check your iPhone storage." }
-            }.disabled(loading || (clean.isEmpty && store.enrolled) || clean.utf8.count > 256)
+                saving = true
+                Task {
+                    defer { saving = false }
+                    if shareLive != store.sharingLive, !(await store.setLive(shareLive, model: model)) {
+                        error = store.message ?? "Couldn’t save live status. Please retry."
+                        return
+                    }
+                    if (shareDays != store.sharing || (shareDays && shareStats) != store.sharingStats),
+                       !(await store.setSharing(shareDays, highlights: shareDays && shareStats, model: model)) {
+                        error = store.message ?? "Couldn’t confirm sharing. Please retry."
+                        return
+                    }
+                    do {
+                        if changed { try LocalProfile.shared.save(photo, crop: crop) }
+                        saved = clean
+                        Task { await store.update(model) }
+                        dismiss()
+                    } catch { self.error = "Couldn’t save the photo. Check your iPhone storage." }
+                }
+            }.disabled(store.busy || loading || (clean.isEmpty && store.enrolled) || clean.utf8.count > 256)
         }.padding(.horizontal, 20).padding(.bottom, 18)
+            .disabled(saving).interactiveDismissDisabled(saving)
+            .onAppear { shareDays = store.sharing; shareStats = store.sharingStats; shareLive = store.sharingLive }
+            .fullScreenCover(item: $draft) { pending in
+                PhotoEditor(image: pending.image, crop: pending.crop) { value in
+                    photo = pending.image
+                    crop = value
+                    changed = true
+                }
+            }
             .task(id: item) {
                 guard let item else { loading = false; return }
                 loading = true
@@ -145,10 +235,21 @@ struct EditProfile: View {
                           let reduced = await source.byPreparingThumbnail(ofSize: CGSize(width: 1440, height: 1440))
                     else { throw CocoaError(.fileReadCorruptFile) }
                     try Task.checkCancellation()
-                    crop = Crop()
-                    photo = reduced
+                    draft = PhotoDraft(image: reduced, crop: Crop())
                 } catch { if !Task.isCancelled { self.error = "Couldn’t load this photo. Try another." } }
-                if !Task.isCancelled { loading = false }
+                if !Task.isCancelled { loading = false; self.item = nil }
             }
+    }
+}
+
+extension View {
+    @ViewBuilder func puckGlass() -> some View {
+        if #available(iOS 26, *) {
+            foregroundStyle(.white).contentShape(Capsule())
+                .glassEffect(.regular.tint(.black.opacity(0.18)).interactive(), in: Capsule())
+        } else {
+            foregroundStyle(.white).background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.15))).contentShape(Capsule())
+        }
     }
 }

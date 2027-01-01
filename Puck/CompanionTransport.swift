@@ -64,3 +64,13 @@ enum CompanionTransport {
         return reply
     }
 }
+
+enum DesktopInvite {
+    static let prefix = "PUCK-DESKTOP-1:"
+    static func code(_ raw: String) -> String? {
+        guard raw.hasPrefix(prefix) else { return nil }
+        let code = String(raw.dropFirst(prefix.count))
+        guard code.utf8.count == 32, code.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return code
+    }
+}

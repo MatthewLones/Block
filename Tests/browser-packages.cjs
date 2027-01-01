@@ -16,7 +16,7 @@ function event() {
 async function check(family) {
   const dir = root+"/"+family;
   const gecko = family === "Zen";
-  const files = ["background.js","icon.png","manifest.json","panel.css","panel.html","panel.js","pause.js"];
+  const files = ["background.js","icon.png","manifest.json","panel.css","panel.html","panel.js","pause.js","sites.js"];
   const unzip = (...args) => execFileSync("unzip",args);
   assert.deepEqual(unzip("-Z1",dir+".zip").toString().trim().split("\n").sort(),files);
   for (const f of files) assert(unzip("-p",dir+".zip",f).equals(fs.readFileSync(dir+"/"+f)));
@@ -24,9 +24,10 @@ async function check(family) {
   assert.deepEqual(m.content_scripts[0].matches.slice().sort(),patterns);
   assert.equal(m.content_scripts[0].all_frames,true);
   assert.equal(m.content_scripts[0].run_at,"document_start");
+  assert.deepEqual(m.optional_permissions ?? m.optional_host_permissions,["*://*/*"]);
   if (gecko) {
     assert.equal(m.manifest_version,2);
-    assert.deepEqual(m.permissions.slice().sort(),[...patterns,"nativeMessaging"].sort());
+    assert.deepEqual(m.permissions.slice().sort(),[...patterns,"nativeMessaging","scripting"].sort());
     assert(native.includes('["'+m.browser_specific_settings.gecko.id+'"]'));
   } else {
     assert.equal(m.manifest_version,3);

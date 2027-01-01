@@ -27,10 +27,10 @@ extension View {
 }
 
 enum Page: Int, CaseIterable {
-    case home, apps, activity, settings
+    case home, apps, metrics, friends
 
-    var title: String { ["Home", "Apps", "Activity", "Settings"][rawValue] }
-    var icon: String { ["house.fill", "square.grid.2x2.fill", "chart.bar.fill", "gearshape.fill"][rawValue] }
+    var title: String { ["Home", "Apps", "Metrics", "Friends"][rawValue] }
+    var icon: String { ["house.fill", "square.grid.2x2.fill", "chart.bar.fill", "person.2.fill"][rawValue] }
 }
 
 struct PuckBar: View {

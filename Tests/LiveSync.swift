@@ -8,8 +8,14 @@ import CryptoKit
         let key = NearbyWire.key(secret)!
         let receiver = NearbyReceiver()
         var latest:CompanionState?
-        receiver.apply = { state in
+        let contacts = (0..<10).map { "+1613555010" + String($0) }
+        precondition(NearbyWire.validRecipients(contacts))
+        precondition(!NearbyWire.validRecipients([]))
+        precondition(!NearbyWire.validRecipients(["tel:12345"]))
+        precondition(!NearbyWire.validRecipients(["12345","12345"]))
+        receiver.apply = { state, recipients in
             guard state.supersedes(latest) else { return false }
+            precondition(recipients == (state.started == nil ? nil : contacts))
             latest = state
             return true
         }
@@ -25,7 +31,7 @@ import CryptoKit
             let time = Date()
             let locked = i%2 == 1
             let state = CompanionState(mode:locked ? "Study":nil,started:locked ? now:nil,version:i)
-            let ok = await NearbySend.send(state,key:key,timeout:i == 1 ? 2:0.45)
+            let ok = await NearbySend.send(state,key:key,recoveryPhones:contacts,timeout:i == 1 ? 2:0.45)
             print("Nearby", i, "ready", receiver.ready,"ack",ok,"ms",Int(-time.timeIntervalSinceNow*1000))
             guard ok && latest?.version == i else { exit(1) }
         }

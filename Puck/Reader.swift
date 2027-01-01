@@ -9,9 +9,10 @@ final class Reader: NSObject, NFCTagReaderSessionDelegate {
     }
     private var current: NFCTagReaderSession?
     private var completion: ((Outcome) -> String?)?
+    private var confirmation = ""
     private var connecting = false
 
-    func start(message: String, completion: @escaping (Outcome) -> String?) {
+    func start(message: String, confirmation: String, completion: @escaping (Outcome) -> String?) {
         guard current == nil else { return }
         guard NFCTagReaderSession.readingAvailable,
               let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self, queue: .main) else {
@@ -19,6 +20,7 @@ final class Reader: NSObject, NFCTagReaderSessionDelegate {
             return
         }
         current = session
+        self.confirmation = confirmation
         self.completion = completion
         session.alertMessage = message
         session.begin()
@@ -56,6 +58,7 @@ final class Reader: NSObject, NFCTagReaderSessionDelegate {
         if let error = handler?(outcome) {
             session.invalidate(errorMessage: error)
         } else {
+            session.alertMessage = confirmation
             session.invalidate()
         }
     }

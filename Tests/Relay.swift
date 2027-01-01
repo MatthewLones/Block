@@ -35,7 +35,7 @@ import CryptoKit
             let offer = try await send(phone,"offer")
             let pair = try await send(mac,"claim",.init(code:offer.code,nearby:true))
             local.configure(pair.nearbyKey)
-            local.apply = { state in
+            local.apply = { state, _ in
                 guard state.supersedes(latest) else { return false }
                 latest = state
                 return true

@@ -1,7 +1,7 @@
 "use strict";
 // Safari's native port delivers invalidations. Read a fresh snapshot from the
 // containing app's extension at startup and on every change, including wake.
-const pages = new Map();
+const pages = new Map(), panels = new Set();
 const app = "app.blockfocus.companion";
 let sites = [], online = false, generation = 0, nativePort, lastCheck = 0, retry;
 function send(port, host) {
@@ -16,6 +16,10 @@ async function refresh() {
   if (generation !== request) return;
   online = value?.online === true && Array.isArray(value.blocked);
   sites = online ? value.blocked : [];
+  if (online) globalThis.puckSites?.(value.selected);
+  for (const panel of panels) {
+    try { panel.postMessage({online, active:sites.length>0}); } catch { panels.delete(panel); }
+  }
   for (const [port,host] of pages) send(port,host);
 }
 function connect() {
@@ -34,6 +38,12 @@ function connect() {
   refresh();
 }
 browser.runtime.onConnect.addListener(port => {
+  if (port.name === "connection-panel") {
+    panels.add(port);
+    port.onDisconnect.addListener(()=>panels.delete(port));
+    connect();
+    return;
+  }
   if (port.name !== "block-tab" || !port.sender?.url) return;
   const host = new URL(port.sender.url).hostname.toLowerCase().replace(/\.$/,"");
   pages.set(port,host);

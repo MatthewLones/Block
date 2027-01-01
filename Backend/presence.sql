@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS friend_presence (
+  code TEXT PRIMARY KEY REFERENCES profiles(code) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+);

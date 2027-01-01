@@ -5,27 +5,30 @@ struct Activity: View {
     @State private var selection: Date?
     @State private var limit = 8
     @State private var badge: ShareBadge?
+    @State private var highlights = false
+    #if DEBUG
+    @AppStorage("previewActivity20") private var preview = ActivitySample.defaultPreview
+    #endif
+    @State private var sample: ActivitySample?
     @Environment(\.calendar) private var calendar
 
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 15)) { tick in
-            let book = model.book.including(model.data.started, now: tick.date)
+            let book = sample?.book ?? model.book.including(model.data.started, now: tick.date)
             let today = calendar.startOfDay(for: tick.date)
             let day = selection.map { min(today, calendar.startOfDay(for: $0)) } ?? today
             let streak = book.streak(now: tick.date)
             let entries = book.sessions[day] ?? []
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Heading("Activity")
-                        ProfileButton()
-                    }
-                    VStack(spacing: 16) {
+                    Heading("Metrics")
+                    VStack(spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Current streak").font(.subheadline).foregroundStyle(.secondary)
+                                Label { Text("Current streak") } icon: { Text("🔥") }
+                                    .font(.subheadline.weight(.medium)).foregroundStyle(Color(red:1,green:0.79,blue:0.55))
                                 Text("\(streak) " + (streak == 1 ? "day" : "days"))
-                                    .font(Style.heading(37)).foregroundStyle(Style.mint).lineLimit(1)
+                                    .font(Style.heading(40)).foregroundStyle(.white).lineLimit(1)
                                     .minimumScaleFactor(0.7)
                             }
                             Spacer()
@@ -36,7 +39,12 @@ struct Activity: View {
                         FocusGrid(book: book, today: today, day: day) { next in
                             selection = next == today ? nil : next
                             limit = 8
-                        }
+                        }.id(sample != nil)
+                        Divider().padding(.top, 6)
+                        Button { highlights = true } label: {
+                            HighlightsRow(week: FocusWeek(book: book, containing: today))
+                        }.buttonStyle(.plain).accessibilityLabel("Highlights")
+                            .accessibilityHint("Weekly recaps, personal records and milestones")
                     }.plate()
 
                     HStack(alignment: .firstTextBaseline) {
@@ -75,7 +83,17 @@ struct Activity: View {
                 }.padding(.horizontal, 18).padding(.bottom, 28)
             }
         }
-        .sheet(item: $badge) { item in BadgeSheet(badge: item).sheetStyle() }
+        #if DEBUG
+        .onChange(of: preview, initial: true) { _, active in
+            selection = nil
+            limit = 8
+            sample = active ? ActivitySample(now: Date(), calendar: calendar) : nil
+        }
+        #endif
+        .sheet(isPresented: $highlights) {
+            Highlights(sample: sample).sheetStyle()
+        }
+        .sheet(item: $badge) { item in BadgeSheet(badge: item, sample: sample != nil).sheetStyle() }
     }
 }
 
@@ -94,7 +112,7 @@ private struct FocusGrid: View {
     private var oldest: Int {
         let first = book.totals.keys.min() ?? today
         let days = book.calendar.dateComponents([.day], from: first, to: latestStart).day ?? 0
-        return -max(3, (days + span - 1) / span)
+        return -max(0, (days + span - 1) / span)
     }
 
     private func move(to index: Int) {
@@ -106,88 +124,68 @@ private struct FocusGrid: View {
         let index = page ?? 0
         let start = book.offset(latestStart, by: index * span)
         let end = book.offset(start, by: span - 1)
-        VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Button { move(to: index - 1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 34, height: 44)
-                }.disabled(index <= oldest).accessibilityLabel("Earlier weeks")
-                Text(start.formatted(.dateTime.month(.abbreviated).day()) + " – " +
-                     min(end, today).formatted(.dateTime.month(.abbreviated).day().year()))
-                    .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
-                Spacer(minLength: 0)
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                Text(range(start, min(end, today))).font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
                 if day != today || index != 0 {
-                    Button("Today") { move(to: 0) }.foregroundStyle(Style.mint).font(.caption.bold())
+                    Button("Today") { move(to: 0) }.foregroundStyle(Style.mint).font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
                 }
-                Button { move(to: index + 1) } label: {
-                    Image(systemName: "chevron.right").frame(width: 34, height: 44)
-                }.disabled(index >= 0).accessibilityLabel("Later weeks")
-            }.buttonStyle(.plain)
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(oldest...0, id: \.self) { number in
-                        grid(start: book.offset(latestStart, by: number * span))
-                            .containerRelativeFrame(.horizontal).id(number)
-                    }
-                }.scrollTargetLayout()
-            }
-            .frame(height: 150)
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.paging)
-            .defaultScrollAnchor(.trailing)
-            .scrollPosition(id: $page, anchor: .center)
-            .onChange(of: page) { _, value in
-                guard let value else { return }
-                let first = book.offset(latestStart, by: value * span)
-                let last = book.offset(first, by: span - 1)
-                let recent = book.totals.keys.filter { $0 >= first && $0 <= last }.max()
-                select(value == 0 ? today : recent ?? last)
-            }
-            .onChange(of: latestStart) { _, _ in move(to: 0) }
-            HStack(spacing: 5) {
-                Text("Less")
-                ForEach([0, 1, 900, 1800, 3600, 7200], id: \.self) { seconds in
-                    RoundedRectangle(cornerRadius: 3).fill(color(Double(seconds))).frame(width: 11, height: 11)
+                if oldest < 0 {
+                    Button { move(to: index - 1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }.disabled(index <= oldest).accessibilityLabel("Earlier weeks")
+                    Button { move(to: index + 1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    }.disabled(index >= 0).accessibilityLabel("Later weeks")
                 }
-                Text("More")
-                Spacer()
-                Text("\(book.totals.count) active " + (book.totals.count == 1 ? "day" : "days"))
-            }.font(.caption2).foregroundStyle(.secondary).padding(.top, 6)
+            }.font(.footnote.bold()).buttonStyle(.plain).frame(minHeight: 44)
+                .padding(.trailing, oldest < 0 ? -12 : 0)
+            Color.clear.aspectRatio(2, contentMode: .fit).overlay {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(oldest...0, id: \.self) { number in
+                            grid(start: book.offset(latestStart, by: number * span))
+                                .containerRelativeFrame(.horizontal).id(number)
+                        }
+                    }.scrollTargetLayout()
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.paging)
+                .defaultScrollAnchor(.trailing)
+                .scrollPosition(id: $page, anchor: .center)
+                .onChange(of: page) { _, value in
+                    guard let value else { return }
+                    let first = book.offset(latestStart, by: value * span)
+                    let last = book.offset(first, by: span - 1)
+                    let recent = book.totals.keys.filter { $0 >= first && $0 <= last }.max()
+                    select(value == 0 ? today : recent ?? last)
+                }
+                .onChange(of: latestStart) { _, _ in move(to: 0) }
+            }
         }
     }
 
-    private func grid(start: Date) -> some View {
-        HStack(spacing: 3) {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(0..<7, id: \.self) { row in
-                    Text(["S","M","T","W","T","F","S"][row])
-                        .accessibilityLabel(book.offset(start, by: row).formatted(.dateTime.weekday(.wide)))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(maxHeight: .infinity)
-                }
-            }.frame(width: 15, alignment: .leading)
-            ForEach(0..<weeks, id: \.self) { column in
-                VStack(spacing: 3) {
-                    ForEach(0..<7, id: \.self) { row in
-                        square(book.offset(start, by: 7 * column + row))
-                    }
-                }
-            }
-        }.frame(height: 150)
+    private func range(_ start: Date, _ end: Date) -> String {
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        if book.calendar.isDate(start, equalTo: end, toGranularity: .year) {
+            return start.formatted(style) + " – " + end.formatted(style.year())
+        }
+        return start.formatted(style.year()) + " – " + end.formatted(style.year())
     }
 
-    func color(_ seconds: Double) -> Color {
-        if seconds <= 0 { return .white.opacity(0.07) }
-        let step = [900,1800,3600,7200].filter { seconds >= Double($0) }.count
-        return Style.mint.opacity(0.28 + Double(step) * 0.18)
+    private func grid(start: Date) -> some View {
+        ActivityMatrix(columns: weeks) { offset in
+            square(book.offset(start, by: offset))
+        }
     }
 
     func square(_ date: Date) -> some View {
         let amount = book.totals[date] ?? 0
-        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         return Button { select(date) } label: {
-            shape.fill(color(amount))
-                .overlay(shape.strokeBorder(date == day ? .white : .clear, lineWidth: 1.5))
-                .contentShape(Rectangle())
+            DayTile(seconds: amount, selected: date == day)
         }.buttonStyle(.plain).opacity(date > today ? 0 : 1).disabled(date > today)
             .accessibilityHidden(date > today)
             .accessibilityLabel(date.formatted(date: .long, time: .omitted))
@@ -196,11 +194,67 @@ private struct FocusGrid: View {
     }
 }
 
+// Both profiles and Activity use the same weekly rhythm and intensity scale.
+struct ActivityMatrix<Cell: View>: View {
+    let columns: Int
+    @ViewBuilder var cell: (Int) -> Cell
+
+    var body: some View {
+        HStack(spacing: 4) {
+            VStack(spacing: 4) {
+                ForEach(0..<7, id: \.self) { row in
+                    Text(["S","M","T","W","T","F","S"][row])
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[row])
+                        .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
+            }.frame(maxWidth: .infinity)
+            ForEach(0..<columns, id: \.self) { column in
+                VStack(spacing: 4) {
+                    ForEach(0..<7, id: \.self) { row in
+                        cell(column * 7 + row)
+                    }
+                }.frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+struct DayTile: View {
+    let seconds: TimeInterval
+    let selected: Bool
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+        shape.fill(focusColor(seconds))
+            .overlay {
+                if selected {
+                    shape.strokeBorder(Style.ink, lineWidth: 3)
+                    shape.strokeBorder(.white, lineWidth: 1.5)
+                }
+            }.contentShape(Rectangle())
+    }
+}
+
 struct ShareBadge: Identifiable {
     let id = UUID()
     let kind, value: String
     let date: Date
-    var card: some View {
+    var week: FocusWeek?
+    var medal: MedalTrack?
+    var medalTier: Int = 0
+
+    @ViewBuilder var card: some View {
+        if let week {
+            WeeklyCard(week: week, today: date)
+        } else if let medal {
+            MedalCard(track: medal, tier: medalTier, value: value, date: date)
+        } else {
+            original
+        }
+    }
+
+    private var original: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Puck").font(.system(size: 22, weight: .semibold, design: .serif))
@@ -226,24 +280,47 @@ struct ShareBadge: Identifiable {
 
 struct BadgeSheet: View {
     let badge: ShareBadge
+    var sample = false
     @Environment(\.dismiss) private var dismiss
-    @State private var rendered: Image?
-    var body: some View {
-        VStack(spacing: 22) {
-            badge.card.clipShape(RoundedRectangle(cornerRadius: 28))
-            if let rendered {
-                ShareLink(item: rendered, preview: SharePreview("Puck", image: rendered)) {
-                    Label("Share badge", systemImage: "square.and.arrow.up")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 54)
-                        .foregroundStyle(.black).background(.white, in: Capsule())
-                }.buttonStyle(.plain)
-            } else { Text("Couldn’t render badge.").foregroundStyle(.secondary) }
-            Button("Done") { dismiss() }.foregroundStyle(.secondary)
-        }.padding(20).presentationDetents([.height(515), .large])
-            .onAppear {
-                let renderer = ImageRenderer(content: badge.card)
-                renderer.scale = 4
-                rendered = renderer.uiImage.map { Image(uiImage: $0) }
+    @State private var rendered: UIImage?
+    @State private var failed = false
+    private var artwork: some View {
+        VStack(spacing: 0) {
+            badge.card.dynamicTypeSize(.large)
+            if sample {
+                Text("Sample preview").font(.caption.weight(.medium)).foregroundStyle(Style.mint)
+                    .frame(width: 300, height: 28).background(Style.ink)
             }
+        }.environment(\.colorScheme, .dark)
+    }
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                artwork.clipShape(RoundedRectangle(cornerRadius: 28))
+                if let rendered {
+                    ShareActions(text: (sample ? "Sample · " : "") + "Puck · \(badge.kind) · \(badge.value)", image: rendered)
+                } else if failed {
+                    Text("Couldn’t render badge.").foregroundStyle(.secondary)
+                } else { ProgressView() }
+                Button("Done") { dismiss() }.foregroundStyle(.secondary)
+            }.padding(18)
+        }.presentationDetents([.height(535), .large])
+            .onAppear {
+                let renderer = ImageRenderer(content: artwork)
+                renderer.scale = 4
+                rendered = renderer.uiImage
+                failed = rendered == nil
+            }
+    }
+}
+
+func focusColor(_ seconds: Double) -> Color {
+    switch seconds {
+    case ...0: return .white.opacity(0.065)
+    case ..<900: return Color(red: 0.18, green: 0.32, blue: 0.31)
+    case ..<1800: return Color(red: 0.18, green: 0.45, blue: 0.41)
+    case ..<3600: return Color(red: 0.23, green: 0.61, blue: 0.53)
+    case ..<7200: return Color(red: 0.39, green: 0.78, blue: 0.66)
+    default: return Style.mint
     }
 }

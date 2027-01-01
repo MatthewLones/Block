@@ -1,4 +1,6 @@
 import SwiftUI
+import VisionKit
+import AVFoundation
 
 @MainActor @Observable final class MacSync {
     static let shared = MacSync()
@@ -48,16 +50,39 @@ import SwiftUI
         incoming.stop()
         watching = nil
         model.recovery = false
-        model.confirmUnlock = false
         model.end(emergency:true)
     }
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-uiTest") && args.contains("-macLinked") { linked = true; return }
+        #endif
         if let raw = try? Data(contentsOf: location) { link = try? JSONDecoder().decode(Link.self, from: raw) }
     }
 
     private func write(_ item: Link) throws {
         try JSONEncoder().encode(item).write(to: location, options: [.atomic,.completeFileProtection])
         link = item
+    }
+
+    func scan(_ code: String, model: Model) async {
+        guard !model.active, !busy else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            if link == nil { try write(Link(key: CompanionTransport.credential(), revision: 0)) }
+            guard let key = link?.key else { return }
+            let reply = try await CompanionTransport.call("scan", token: key, body: .init(code: code, nearby: true))
+            guard reply.linked == true, var current = link, current.key == key else { return }
+            current.nearbyKey = reply.nearbyKey
+            current.verifiedAt = Date()
+            try write(current)
+            offer = nil
+            expires = nil
+            linked = true
+            await publish(model)
+        } catch { message = error.localizedDescription }
     }
 
     func begin(_ model: Model) async {
@@ -76,7 +101,7 @@ import SwiftUI
     }
 
     func publish(_ model: Model, transition: Bool = false) async {
-        guard var current = link else { return }
+        guard !disconnecting, var current = link else { return }
         current.revision += 1
         if current.sessionStart != model.data.started {
             current.sessionStart = model.data.started
@@ -92,7 +117,8 @@ import SwiftUI
             if !busy, offer == nil,
                (transition || Date().timeIntervalSince(current.verifiedAt ?? .distantPast) < 43200),
                let key = NearbyWire.key(current.nearbyKey) {
-                let delivered = await NearbySend.send(state,key:key)
+                let phones = model.active ? model.data.recoveryContacts?.map(\.phone) : nil
+                let delivered = await NearbySend.send(state,key:key,recoveryPhones:phones)
                 guard link?.revision == current.revision else { return }
                 if delivered && Date().timeIntervalSince(current.verifiedAt ?? .distantPast) < 43200 {
                     linked = true
@@ -134,8 +160,12 @@ import SwiftUI
         }
     }
 
+    private var disconnecting = false
     func disconnect() async -> Bool {
         guard let current = link else { return true }
+        guard !busy else { return false }
+        disconnecting = true
+        defer { disconnecting = false }
         busy = true
         defer { busy = false }
         do {
@@ -154,52 +184,220 @@ import SwiftUI
     }
 }
 
+private struct PairingDevices: View {
+    let linked: Bool
+    let width: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private let rim = LinearGradient(
+        colors: [Color(white: 0.76), Color(white: 0.32), Color(white: 0.55)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+
+    private func display(radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape.fill(LinearGradient(
+            colors: [Color(red: 0.16, green: 0.26, blue: 0.27), Color(red: 0.07, green: 0.10, blue: 0.12)],
+            startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(shape.strokeBorder(.black.opacity(0.85), lineWidth: 5))
+            .overlay(shape.strokeBorder(rim, lineWidth: 1.6))
+    }
+
+    private var laptop: some View {
+        VStack(spacing: -3) {
+            ZStack {
+                display(radius: 13)
+                TurningPuck(locked: false, progress: 1)
+                    .frame(width: 208, height: 208).scaleEffect(0.49)
+                    .frame(width: 106, height: 106)
+                    .shadow(color: .black.opacity(0.38), radius: 8, y: 7)
+                Capsule().fill(.black).frame(width: 29, height: 6)
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 3)
+            }.frame(width: 220, height: 143)
+            Capsule().fill(LinearGradient(colors: [.white.opacity(0.9), Color(white: 0.46), Color(white: 0.26)],
+                                          startPoint: .top, endPoint: .bottom))
+                .frame(width: 254, height: 9)
+                .overlay(alignment: .top) {
+                    Capsule().fill(.black.opacity(0.38)).frame(width: 39, height: 4)
+                }
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            // Fade to transparent inside the circle, even on a narrow screen.
+            Circle().fill(RadialGradient(colors: [Style.mint.opacity(0.22), Style.mint.opacity(0)],
+                                         center: .center, startRadius: 12, endRadius: 158))
+                .frame(width: 320, height: 320)
+            Ellipse().fill(.black.opacity(0.45)).frame(width: 246, height: 14)
+                .blur(radius: 11).offset(y: 78)
+            laptop.offset(x: -13, y: -7)
+            ZStack {
+                display(radius: 14)
+                Capsule().fill(.black).frame(width: 16, height: 4)
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 8)
+                Image(systemName: linked ? "checkmark.circle.fill" : "qrcode.viewfinder")
+                    .font(.system(size: 27, weight: .semibold)).foregroundStyle(Style.mint)
+                    .id(linked).transition(reduced ? .opacity : .scale.combined(with: .opacity))
+                    .animation(reduced ? nil : .spring(response: 0.38, dampingFraction: 0.7), value: linked)
+                Capsule().fill(.white.opacity(0.6)).frame(width: 19, height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
+            }.frame(width: 61, height: 119)
+                .shadow(color: .black.opacity(0.55), radius: 10, x: -6, y: 6)
+                .offset(x: 103, y: 28)
+        }
+        .frame(width: 320, height: 204)
+        .scaleEffect(width / 320)
+        .frame(width: width, height: width * 204 / 320)
+        .accessibilityHidden(true)
+    }
+}
+
 struct MacPanel: View {
+    var onboarding = false
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var sync = MacSync.shared
+    @State private var copied = false
+    private var download: URL? { URL(string:"https://puck.mattlones.ca/") }
+    @State private var scanning = false
+    @State private var replacing = false
+    @State private var disconnect = false
+    @AppStorage("haptics") private var haptics = true
+
     var body: some View {
         VStack(spacing: 18) {
-            PanelHeader(title: "Connect Mac") { dismiss() }
-            ScrollView {
-                VStack(spacing: 24) {
-                    Image(systemName: "laptopcomputer.and.iphone").font(.system(size: 54)).foregroundStyle(Style.mint)
-                        .padding(.top, 20)
-                    if let code = sync.offer, let deadline = sync.expires, deadline > Date() {
-                        VStack(spacing: 10) {
-                            Text(code).tracking(2).font(.system(size: 27, weight: .semibold, design: .monospaced))
-                                .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Style.mint)
-                            Text(timerInterval: min(Date(),deadline)...deadline, countsDown: true)
-                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                        }.plate()
-                        Text("Enter this code in Puck for Mac. Pairing another Mac replaces the previous one.")
-                    } else if sync.linked {
-                        Text("Mac connected").font(Style.heading(32))
-                        Text("Allow Local Network on both devices for nearby sync. Puck uses Cloudflare when your Mac is out of reach.")
-                    } else {
-                        Text("Sync directly nearby or through Cloudflare when away. App and website lists stay on each device.")
-                    }
-                    if sync.enabled {
-                        Text("Your paired Mac can request an emergency unlock. If your iPhone is asleep, open Puck to finish.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
-                    if !model.active {
-                        Action(sync.enabled ? "New pairing code" : "Get pairing code", "laptopcomputer") {
-                            Task { await sync.begin(model) }
-                        }.disabled(sync.busy)
-                        if sync.enabled {
-                            Button("Disconnect Mac") { Task { _ = await sync.disconnect() } }.foregroundStyle(.secondary)
+            if !onboarding { PanelHeader(title: "Connect Mac") { dismiss() } }
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Spacer(minLength: 0)
+                        PairingDevices(linked: sync.linked, width: min(geo.size.width, max(184, geo.size.height * 0.57), 320))
+                        VStack(spacing: 12) {
+                            Text(sync.linked ? "Mac connected" : "Pair your Mac")
+                                .font(Style.heading(onboarding ? 42 : 36)).tracking(-1)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(sync.linked ? "Scan your Puck to start or end focus on both devices." : "Open Puck on your Mac, then scan its QR code here.")
+                                .font(.title3).foregroundStyle(.secondary).lineSpacing(3)
+                                .frame(maxWidth: 324).fixedSize(horizontal: false, vertical: true)
                         }
+                        if let code = sync.offer, let deadline = sync.expires, deadline > Date() {
+                            VStack(spacing: 10) {
+                                Text(code).tracking(2).font(.system(size: 27, weight: .semibold, design: .monospaced))
+                                    .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Style.mint)
+                                Text(timerInterval: min(Date(),deadline)...deadline, countsDown: true)
+                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            }.plate()
+                            Text("Choose Enter a code on your Mac. Pairing replaces your previous Mac.").font(.footnote)
+                        }
+                        if let error = sync.message { Text(error).font(.footnote).foregroundStyle(Style.mint) }
+                        if sync.busy && !sync.linked { ProgressView() }
+                        Spacer(minLength: 0)
                     }
-                }.multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                    .multilineTextAlignment(.center)
+                }.scrollBounceBehavior(.basedOnSize)
             }
+            if onboarding && sync.linked {
+                Action("Continue", "arrow.right") { dismiss() }
+            } else if !model.active {
+                if !sync.linked, let download {
+                    HStack(spacing:12) {
+                        Link(destination:download) {
+                            Label("Get Puck for Mac",systemImage:"macbook")
+                                .frame(maxWidth:.infinity,minHeight:48).charcoalButton()
+                        }
+                        ShareLink(item:download) {
+                            Image(systemName:"square.and.arrow.up").frame(width:48,height:48).charcoalButton()
+                        }.accessibilityLabel("Share download link")
+                        Button {
+                            UIPasteboard.general.url = download
+                            copied = true
+                        } label: {
+                            Image(systemName:copied ? "checkmark" : "doc.on.doc").frame(width:48,height:48).charcoalButton()
+                        }.accessibilityLabel(copied ? "Link copied" : "Copy download link")
+                            .task(id:copied) {
+                                guard copied else { return }
+                                try? await Task.sleep(for:.seconds(2))
+                                copied = false
+                            }
+                    }.font(.headline).foregroundStyle(Style.mint).buttonStyle(PuckPress())
+                }
+                Action(sync.linked ? "Pair another Mac" : "Scan Mac QR code", "qrcode.viewfinder") {
+                    if sync.linked { replacing = true } else { scanning = true }
+                }.disabled(sync.busy)
+                Button(sync.offer == nil ? "Use a pairing code" : "New pairing code") {
+                    Task { await sync.begin(model) }
+                }.font(.headline).tint(Style.mint).frame(minHeight: 44).disabled(sync.busy)
+                if sync.enabled {
+                    Button("Disconnect Mac") { disconnect = true }.foregroundStyle(.secondary).disabled(sync.busy)
+                }
+                if onboarding {
+                    Button("Not now") { dismiss() }.frame(minHeight: 44).foregroundStyle(.secondary)
+                }
+            } else if onboarding { Button("Done") { dismiss() } }
         }.padding(.horizontal, 20).padding(.bottom, 20)
+            .background((onboarding ? Style.ink : Style.sheet).ignoresSafeArea())
+            .alert("Replace your connected Mac?", isPresented: $replacing) {
+                Button("Cancel", role: .cancel) {}
+                Button("Scan QR code") { scanning = true }
+            }
+            .alert("Disconnect this Mac?", isPresented: $disconnect) {
+                Button("Cancel", role: .cancel) {}
+                Button("Disconnect", role: .destructive) { Task { _ = await sync.disconnect() } }
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                MacCamera { code in
+                    scanning = false
+                    Task { await sync.scan(code, model: model) }
+                }
+            }
+            .sensoryFeedback(.success, trigger: sync.linked) { _, linked in haptics && linked }
             .task {
                 while !Task.isCancelled {
-                    if sync.enabled && !sync.busy { await sync.publish(model) }
+                    if sync.enabled && !sync.busy && !scanning { await sync.publish(model) }
                     do { try await Task.sleep(for: .seconds(7)) } catch { break }
                 }
             }
+    }
+}
+
+private struct MacCamera: View {
+    @Environment(\.dismiss) private var dismiss
+    let scanned: (String) -> Void
+    @State private var ready = false
+    @State private var handled = false
+    @State private var issue: String?
+    var body: some View {
+        ZStack {
+            Style.ink.ignoresSafeArea()
+            if ready {
+                Scanner { value in
+                    guard !handled else { return }
+                    guard let code = DesktopInvite.code(value) else {
+                        issue = "Point at the QR code in Puck for Mac."
+                        return
+                    }
+                    handled = true
+                    scanned(code)
+                } failed: { ready = false; issue = "Camera unavailable. Use a pairing code instead." }
+                    .ignoresSafeArea()
+            }
+            VStack {
+                PanelHeader(title: "Scan Mac QR code", simple: true) { dismiss() }
+                    .padding(.horizontal, 18).background(.black.opacity(0.65))
+                Spacer()
+                Text(issue ?? "Point your camera at the QR code on your Mac.")
+                    .font(.subheadline).padding(16).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 18))
+            }.padding(.bottom, 24)
+        }.preferredColorScheme(.dark)
+        .task {
+            guard DataScannerViewController.isSupported,
+                  await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable else {
+                issue = "Allow camera access in Settings or use a pairing code instead."
+                return
+            }
+            ready = true
+        }
     }
 }

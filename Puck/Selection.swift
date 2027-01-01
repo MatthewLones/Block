@@ -24,6 +24,7 @@ struct PickerSheet: View {
     var name = ""
     var emoji = ""
     var back: (() -> Void)?
+    var previewDone: (() -> Void)?
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSave: Bool { !empty && (!creating || model.data.permits(cleanName)) }
     @Environment(Model.self) private var model
@@ -31,6 +32,7 @@ struct PickerSheet: View {
     @State private var draft = FamilyActivitySelection(includeEntireCategory: true)
     @State private var groups: [CategoryGroup] = []
     @State private var changes = PickerChanges()
+    @State private var loaded = false
     @State private var examples = Set<String>()
     private var empty: Bool {
         #if targetEnvironment(simulator) && DEBUG
@@ -40,26 +42,33 @@ struct PickerSheet: View {
         #endif
     }
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             HStack {
                 Button {
                     if let back { back() } else { dismiss() }
                 } label: {
                     Image(systemName: back == nil ? "xmark" : "chevron.left")
-                        .font(.subheadline.bold()).frame(width: 44, height: 44).charcoalButton()
-                }.buttonStyle(PuckPress()).accessibilityLabel(back == nil ? "Cancel" : "Back")
-                Text(creating ? emoji + "  " + name : "Choose apps")
-                    .font(.headline).lineLimit(1).padding(.leading, 6)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel(back == nil ? "Cancel" : "Back")
                 Spacer()
-                Button {
-                    dismiss()
+                Button(previewDone == nil ? "Save" : "Done") {
+                    if let previewDone {
+                        dismiss()
+                        previewDone()
+                        return
+                    }
                     model.select(draft, groups: groups, examples: examples, creating: creating ? cleanName : nil,
                                  emoji: creating ? emoji : nil)
-                } label: {
-                    Text("Save").font(.headline).padding(.horizontal, 18).frame(height: 44)
-                        .foregroundStyle(.black).background(Style.mint, in: Capsule())
-                }.buttonStyle(PuckPress()).disabled(!canSave).opacity(canSave ? 1 : 0.45)
-            }.padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 5)
+                    dismiss()
+                }.font(.headline).foregroundStyle(Style.mint).frame(minWidth: 50, minHeight: 44)
+                    .disabled(!canSave).opacity(canSave ? 1 : 0.45)
+            }.buttonStyle(.plain).padding(.horizontal, 14).padding(.top, back == nil ? 4 : 18)
+                .overlay {
+                    Text(creating ? emoji + "  " + name : "Choose apps")
+                        .font(.headline).lineLimit(1).padding(.horizontal, 76).padding(.top, back == nil ? 4 : 18)
+                        .allowsHitTesting(false)
+                }
             #if targetEnvironment(simulator) && DEBUG
             List(["Social", "Videos", "Games"], id: \.self) { example in
                 Button {
@@ -70,14 +79,23 @@ struct PickerSheet: View {
             }
             #else
             FamilyActivityPicker(selection: Binding(get: { draft }, set: { updated in
-                groups = changes.apply(groups, from: draft, to: updated, at: Date.timeIntervalSinceReferenceDate)
+                groups = changes.apply(groups, from: draft, to: updated)
                 draft = updated
             }))
             #endif
-        }.onAppear {
-            guard !creating else { return }
+        }.background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .onAppear {
+            guard !creating && !loaded else { return }
+            loaded = true
             groups = model.data.groups ?? []
-            draft = model.data.selection
+            // Older selections may have been saved without category expansion.
+            // Keep the new draft's includeEntireCategory flag when restoring.
+            let saved = model.data.selection
+            var restored = FamilyActivitySelection(includeEntireCategory: true)
+            restored.applicationTokens = saved.applicationTokens
+            restored.categoryTokens = saved.categoryTokens
+            restored.webDomainTokens = saved.webDomainTokens
+            draft = restored
             #if targetEnvironment(simulator) && DEBUG
             examples = model.data.examples
             #endif
@@ -91,16 +109,7 @@ struct Apps: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading("Apps")
-                HStack {
-                    ModeButton()
-                    Spacer()
-                    if model.canEditModes {
-                        Button { model.creatingMode = true } label: {
-                            Label("New mode", systemImage: "plus").font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 17).frame(height: 50).charcoalButton()
-                        }.buttonStyle(.plain)
-                    }
-                }
+                ModeButton()
                 VStack(alignment: .leading, spacing: 16) {
                     #if targetEnvironment(simulator) && DEBUG
                     ForEach(model.data.examples.sorted(), id: \.self) { item in
@@ -117,11 +126,9 @@ struct Apps: View {
                     SelectionTree(data: model.data)
                     #endif
                 }.id(model.data.mode).plate()
-                if model.active {
-                    Action("Back to session", "arrow.left", light: false) { model.page = .home }
-                } else {
-                    Action("Edit selection", "slider.horizontal.3", light: false) { model.picking = true }
-                }
+                Action("Edit selection", model.active ? "lock.fill" : "slider.horizontal.3", light: false) {
+                    model.picking = true
+                }.disabled(!model.canEditModes)
             }.padding(.horizontal, 18).padding(.bottom, 30)
         }
     }
@@ -160,63 +167,115 @@ struct CategorySection<Title: View, Items: View>: View {
 struct SelectionTree: View {
     let data: PuckData
     private var choices: FamilyActivitySelection { data.selection }
-    private var groups: [CategoryGroup] {
-        CategoryGroup.resolved(data.groups ?? [], selection: choices, known: (data.otherModes ?? []).flatMap { $0.groups ?? [] })
-    }
-    private var looseApps: Set<ApplicationToken> {
-        choices.applicationTokens.subtracting(groups.flatMap(\.apps))
-    }
-    private var looseSites: Set<WebDomainToken> {
-        choices.webDomainTokens.subtracting(groups.flatMap(\.sites))
-    }
     @Environment(Model.self) private var model
-
-    @ViewBuilder private func entries(_ apps: Set<ApplicationToken>, _ sites: Set<WebDomainToken>) -> some View {
-        ForEach(Array(apps), id: \.self) { Label($0) }
-        ForEach(Array(sites), id: \.self) { Label($0) }
-    }
     @State private var organizing: CategoryGroup?
-    @State private var matching = false
-    private func section(_ title: String, count: Int) -> some View {
-        HStack {
-            Text(title).font(Style.heading(26))
-            Spacer()
-            Text(String(count)).font(.subheadline.weight(.semibold)).foregroundStyle(Style.mint)
-                .padding(.horizontal, 10).frame(height: 28).background(Style.mint.opacity(0.10), in: Capsule())
+
+    private var folders: [CategoryGroup] {
+        var result = data.groups ?? []
+        for token in choices.categoryTokens where !result.contains(where: { $0.category == token }) {
+            result.append(CategoryGroup(category: token, apps: [], sites: []))
         }
+        return result
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if !choices.categoryTokens.isEmpty {
-                HStack {
-                    Text("Categories").font(Style.heading(26))
-                    Spacer()
-                    if model.canEditModes && (!looseApps.isEmpty || !looseSites.isEmpty) {
-                        Button("Match apps") { matching = true }
-                            .foregroundStyle(Style.mint).font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
-                }
-                ForEach(Array(choices.categoryTokens), id: \.self) { token in
-                    let group = groups.first(where: { $0.category == token }) ?? CategoryGroup(category: token, apps: [], sites: [])
-                    CategoryRow(group: group, editable: model.canEditModes) { organizing = group }
-                }
+        let folders = self.folders
+        let looseApps = choices.applicationTokens.subtracting(folders.flatMap(\.apps))
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(folders) { group in
+                CategoryRow(group: group, whole: choices.categoryTokens.contains(group.category), editable: model.canEditModes) { organizing = group }
+                if group.id != folders.last?.id || !looseApps.isEmpty { Divider() }
             }
             if !looseApps.isEmpty {
-                if !choices.categoryTokens.isEmpty { Divider() }
-                section("Apps", count: looseApps.count)
-                entries(looseApps, [])
+                ForEach(Array(looseApps), id: \.self) { Label($0) }
             }
-            if !looseSites.isEmpty {
-                if !choices.categoryTokens.isEmpty || !looseApps.isEmpty { Divider() }
-                section("Websites", count: looseSites.count)
-                entries([], looseSites)
+            if !choices.webDomainTokens.isEmpty {
+                if !folders.isEmpty || !looseApps.isEmpty { Divider() }
+                CategorySection {
+                    HStack(spacing: 10) {
+                        Text("🌐").font(.title3).frame(width: 32)
+                        Text("Websites")
+                    }
+                } items: {
+                    ForEach(Array(choices.webDomainTokens), id: \.self) { token in
+                        WebsiteRow(token: token, icon: data.websiteIcons?[token])
+                    }
+                }
             }
         }
-        .sheet(isPresented: $matching) { MatchApps(choices: choices, groups: groups).sheetStyle() }
         .sheet(item: $organizing) { group in
             OrganizeCategory(group: group, choices: choices).sheetStyle()
         }
+    }
+}
+
+private struct WebsiteRow: View {
+    let token: WebDomainToken
+    let icon: String?
+    @Environment(Model.self) private var model
+    @State private var editing = false
+    private static let brands = [
+        ("instagram","Instagram"), ("facebook","Facebook"), ("youtube","YouTube"),
+        ("x","X"), ("reddit","Reddit"), ("linkedin","LinkedIn"), ("netflix","Netflix")
+    ]
+
+    @ViewBuilder private func thumbnail(_ choice:String?) -> some View {
+        if let choice, Self.brands.contains(where: { $0.0 == choice }) {
+            Image("Site-" + choice).renderingMode(.original).resizable().scaledToFit()
+                .frame(width:32,height:32).clipShape(RoundedRectangle(cornerRadius:8))
+        } else {
+            Label(token).labelStyle(.iconOnly).frame(width:32,height:32)
+        }
+    }
+    var body: some View {
+        Button { editing = true } label: {
+            HStack(spacing:11) {
+                thumbnail(icon)
+                Label(token).labelStyle(.titleOnly)
+                Spacer(minLength:4)
+                if model.canEditModes {
+                    Image(systemName:"photo").font(.footnote).foregroundStyle(.secondary)
+                }
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!model.canEditModes)
+            .accessibilityHint("Choose website icon")
+            .sheet(isPresented:$editing) {
+                VStack(spacing:16) {
+                    PanelHeader(title:"Website icon",simple:true) { editing = false }
+                    Label(token).labelStyle(.titleOnly).font(.headline)
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:96))],spacing:12) {
+                            ForEach(Self.brands,id:\.0) { key,name in
+                                Button {
+                                    model.setWebsiteIcon(key,token:token)
+                                    editing = false
+                                } label: {
+                                    VStack(spacing:8) {
+                                        thumbnail(key)
+                                        Text(name).font(.footnote.weight(.medium))
+                                    }.frame(maxWidth:.infinity,minHeight:82)
+                                        .background((key == icon ? Style.mint : Color.white).opacity(key == icon ? 0.15 : 0.06),in:RoundedRectangle(cornerRadius:18))
+                                }.buttonStyle(PuckPress()).accessibilityAddTraits(key == icon ? .isSelected : [])
+                            }
+                        }
+                    }
+                    Button("Use Screen Time icon") {
+                        model.setWebsiteIcon(nil,token:token)
+                        editing = false
+                    }.font(.headline).foregroundStyle(Style.mint).frame(minHeight:44)
+                }.padding(.horizontal,18).padding(.bottom,12).sheetStyle()
+                    .presentationDetents([.height(488),.large])
+            }
+    }
+}
+
+private struct FolderItems<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) { content() }
+            .padding(.leading, 25).padding(.vertical, 4)
+            .overlay(alignment: .leading) { Capsule().fill(Style.mint.opacity(0.25)).frame(width: 2) }
+            .padding(.leading, 15)
     }
 }
 
@@ -242,10 +301,11 @@ extension CategoryGroup: Identifiable {
 
 private struct CategoryRow: View {
     let group: CategoryGroup
+    let whole: Bool
     let editable: Bool
     let edit: () -> Void
     @State private var expanded = true
-    private var hasItems: Bool { !group.apps.isEmpty || !group.sites.isEmpty }
+    private var hasItems: Bool { !group.apps.isEmpty }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -254,8 +314,14 @@ private struct CategoryRow: View {
                     else if editable { edit() }
                 } label: {
                     HStack(spacing: 10) {
-                        Text(group.symbol).font(.title3).frame(width: 32)
+                        if let emoji = group.emoji { Text(emoji).font(.title3).frame(width: 32) }
+                        else { Label(group.category).labelStyle(.iconOnly).frame(width: 32) }
                         Label(group.category).labelStyle(.titleOnly).font(.headline)
+                        if whole {
+                            Text("All").font(.caption.weight(.semibold)).foregroundStyle(Style.mint)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Style.mint.opacity(0.10), in: Capsule())
+                        }
                         Spacer(minLength: 0)
                         if hasItems {
                             Image(systemName: "chevron.right").font(.caption.bold())
@@ -265,18 +331,15 @@ private struct CategoryRow: View {
                 }.buttonStyle(.plain).disabled(!hasItems && !editable)
                 if editable {
                     Button(action: edit) {
-                        Image(systemName: "pencil").font(.subheadline.weight(.medium))
-                            .frame(width: 40, height: 40).charcoalButton()
+                        Image(systemName: "ellipsis").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.buttonStyle(PuckPress()).accessibilityLabel("Organize category")
                 }
             }
             if expanded && hasItems {
-                VStack(alignment: .leading, spacing: 14) {
+                FolderItems {
                     ForEach(Array(group.apps), id: \.self) { Label($0) }
-                    ForEach(Array(group.sites), id: \.self) { Label($0) }
-                }.padding(.leading, 25).padding(.vertical, 4)
-                    .overlay(alignment: .leading) { Capsule().fill(Style.mint.opacity(0.25)).frame(width: 2) }
-                    .padding(.leading, 15)
+                }
             }
         }
     }
@@ -294,28 +357,26 @@ private struct OrganizeCategory: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Text(group.symbol).font(.title2)
+                        EmojiControl(chosen: Binding(get: { group.symbol }, set: { group.emoji = $0 }))
                         Label(group.category).labelStyle(.titleOnly).font(.headline)
+                        if choices.categoryTokens.contains(group.category) {
+                            Text("All").font(.caption.weight(.semibold)).foregroundStyle(Style.mint)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Style.mint.opacity(0.10), in: Capsule())
+                        }
                     }
-                    EmojiGrid(chosen: Binding(get: { group.symbol }, set: { group.emoji = $0 }),
-                              icons: ["💬","🎮","🍿","🎨","📚","🚴","📰","💼","🛍️","✈️","🎧","🗂️"])
-                    if !choices.applicationTokens.isEmpty || !choices.webDomainTokens.isEmpty {
-                        Text("Group under this category").font(Style.heading(25))
-                        Text("Only changes how this list looks.").foregroundStyle(.secondary).font(.footnote)
+                    if !choices.applicationTokens.isEmpty {
+                        Text("Move apps into this folder").font(Style.heading(25))
+                        Text("Your block list stays the same.").foregroundStyle(.secondary).font(.footnote)
                         ForEach(Array(choices.applicationTokens), id: \.self) { token in
                             row(group.apps.contains(token)) { Label(token) } toggle: {
                                 if !group.apps.insert(token).inserted { group.apps.remove(token) }
                             }
                         }
-                        ForEach(Array(choices.webDomainTokens), id: \.self) { token in
-                            row(group.sites.contains(token)) { Label(token) } toggle: {
-                                if !group.sites.insert(token).inserted { group.sites.remove(token) }
-                            }
-                        }
                     }
                 }
             }
-            Action("Save", "checkmark") { model.organize(group); dismiss() }
+            Action("Save", "checkmark") { model.organize([group]); dismiss() }
         }.padding(.horizontal, 20).padding(.bottom, 18)
     }
 
@@ -328,52 +389,5 @@ private struct OrganizeCategory: View {
                     .font(.title3).foregroundStyle(selected ? Style.mint : Color.secondary)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-// Rebuild a legacy selection's missing membership by comparing one isolated
-// whole category at a time. Never replace or broaden the saved shields.
-private struct MatchApps: View {
-    @Environment(Model.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let choices: FamilyActivitySelection
-    let groups: [CategoryGroup]
-    @State private var sample = FamilyActivitySelection(includeEntireCategory: true)
-    @State private var matched = Set<ActivityCategoryToken>()
-    private var candidate: CategoryGroup? {
-        guard sample.categoryTokens.count == 1, let category = sample.categoryTokens.first,
-              choices.categoryTokens.contains(category) else { return nil }
-        let apps = choices.applicationTokens.intersection(sample.applicationTokens)
-        let sites = choices.webDomainTokens.intersection(sample.webDomainTokens)
-        guard !apps.isEmpty || !sites.isEmpty else { return nil }
-        return CategoryGroup(category: category, apps: apps, sites: sites,
-                             emoji: groups.first(where: { $0.category == category })?.emoji)
-    }
-    var body: some View {
-        VStack(spacing: 14) {
-            PanelHeader(title: "Match apps") { dismiss() }.padding(.horizontal, 20)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Select one whole category below to group its apps and sites. Your block list stays the same.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                ForEach(Array(choices.categoryTokens), id: \.self) { token in
-                    HStack {
-                        Label(token)
-                        Spacer()
-                        if matched.contains(token) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.mint) }
-                    }
-                }
-                if sample.categoryTokens.count > 1 {
-                    Text("Choose one category at a time.").foregroundStyle(Style.mint).font(.footnote)
-                }
-            }.padding(.horizontal, 20).frame(maxWidth: .infinity, alignment: .leading)
-            FamilyActivityPicker(selection: $sample).id(matched.count)
-            Action("Group matching apps", "square.stack.3d.up") {
-                guard let candidate else { return }
-                model.organize(candidate)
-                matched.insert(candidate.category)
-                sample = FamilyActivitySelection(includeEntireCategory: true)
-                if matched == choices.categoryTokens { dismiss() }
-            }.disabled(candidate == nil).padding(.horizontal, 20).padding(.bottom, 16)
-        }
     }
 }

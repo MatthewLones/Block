@@ -37,6 +37,7 @@ for n in 16 32 128 256 512; do
  done
 done
 iconutil -c icns "$tmp/Icon.iconset" -o "$out/Resources/Icon.icns"
+cp -R Mac/SiteIcons "$out/Resources/"
 cp Mac/Info.plist "$out/Info.plist"
 plutil -replace FriendsService -string "$(plutil -extract FriendsService raw Config/Info.plist)" "$out/Info.plist"
 sh Browser/package.sh "$out/Resources/Extensions"

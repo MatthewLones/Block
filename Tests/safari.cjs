@@ -7,7 +7,7 @@ const manifest = JSON.parse(fs.readFileSync(dir+"manifest.json"));
 const original = require("../Browser/Zen/manifest.json");
 assert.deepEqual(manifest.permissions,original.permissions);
 assert.deepEqual(manifest.content_scripts,original.content_scripts);
-assert(!manifest.browser_specific_settings && !manifest.browser_action);
+assert(!manifest.browser_specific_settings && manifest.browser_action.default_popup === "panel.html");
 assert.equal(manifest.background.persistent,false);
 assert(fs.readFileSync(dir+"pause.js").equals(fs.readFileSync(__dirname+"/../Browser/Zen/pause.js")));
 function event() {
