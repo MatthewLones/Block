@@ -7,7 +7,7 @@ const event = () => {
   return { addListener: f=>listeners.push(f), emit: v=>Promise.all(listeners.map(f=>f(v))) };
 };
 async function test(family) {
-  const dir = root+'/'+family;
+  const dir = family === 'Safari' ? process.argv[3]+'/Contents/PlugIns/PauseTabs.appex/Contents/Resources' : root+'/'+family;
   const manifest = JSON.parse(fs.readFileSync(dir+'/manifest.json'));
   const origins = new Set(), scripts = new Map(), injected = [], reports = [];
   const ext = {
@@ -59,4 +59,4 @@ async function test(family) {
   assert.equal(scripts.size,0);
   console.log(family+' custom domains: consent, registration, existing tab, deduplication, revocation and deselection passed.');
 }
-test('Zen').then(()=>test('Chromium')).catch(e=>{ console.error(e); process.exitCode=1; });
+test('Zen').then(()=>test('Chromium')).then(()=>process.argv[3] && test('Safari')).catch(e=>{ console.error(e); process.exitCode=1; });

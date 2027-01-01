@@ -10,6 +10,7 @@ import SafariServices
     var onChange:((Bool)->Void)?
     private var available = false
     private var revision = 0
+    private var refreshID = 0
     private var selection = Set<String>()
     private var domains = Set<String>()
     func start() {
@@ -22,16 +23,24 @@ import SafariServices
                 Task { @MainActor in self?.refresh() }
             })
         }
+        observers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        })
         observers.append(NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         })
         refresh()
     }
     private func refresh() {
+        refreshID += 1
+        let request = refreshID
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier:Self.id) { [weak self] state,_ in
-            guard let self else { return }
-            available = state?.isEnabled == true
-            update(selection,configured:domains)
+            let enabled = state?.isEnabled == true
+            Task { @MainActor in
+                guard let self, request == self.refreshID else { return }
+                self.available = enabled
+                self.update(self.selection,configured:self.domains)
+            }
         }
     }
     func update(_ sites:Set<String>,configured:Set<String>) {
@@ -39,13 +48,13 @@ import SafariServices
         revision += 1
         let attempt = revision
         selection = sites
-        guard available, let url = SafariState.url else { onChange?(false); return }
+        guard let url = SafariState.url else { onChange?(false); return }
         do {
             let snapshot = SafariState(pid:getpid(),blocked:sites.sorted(),selected:domains.sorted())
             try JSONEncoder().encode(snapshot).write(to:url,options:.atomic)
         } catch { onChange?(false); return }
         // dispatchMessage can open Safari. Never start a closed browser for sync.
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.Safari").isEmpty else {
+        guard available, !NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.Safari").isEmpty else {
             onChange?(false)
             return
         }

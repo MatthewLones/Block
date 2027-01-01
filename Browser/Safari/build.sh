@@ -26,5 +26,11 @@ for part in app ext; do
   /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" -c "Add :com.apple.security.application-groups:0 string $group" "$ent"
 done
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' "$tmp/ext.entitlements"
-xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14" -parse-as-library -module-name PauseTabs -application-extension -O -j 1 -Xlinker -e -Xlinker _NSExtensionMain -framework SafariServices Browser/Safari/{State,Handler}.swift -o "$ext/MacOS/PauseTabs"
+archs=($(lipo -archs "$out/MacOS/BlockTabs"))
+bins=()
+for arch in "${archs[@]}"; do
+  bins+=("$tmp/PauseTabs.$arch")
+  xcrun swiftc -swift-version 5 -target "${arch}-apple-macos14" -parse-as-library -module-name PauseTabs -application-extension -O -j 1 -Xlinker -e -Xlinker _NSExtensionMain -framework SafariServices Browser/Safari/{State,Handler}.swift -o "$tmp/PauseTabs.$arch"
+done
+xcrun lipo -create "${bins[@]}" -output "$ext/MacOS/PauseTabs"
 codesign --force --options runtime --entitlements "$tmp/ext.entitlements" --sign "$BLOCK_SIGN_ID" "$plug"

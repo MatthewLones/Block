@@ -31,9 +31,13 @@ function connect() {
         nativePort = null;
         refresh();
         clearTimeout(retry);
-        if (pages.size) retry = setTimeout(connect,2000);
+        if (pages.size || panels.size) retry = setTimeout(connect,2000);
       });
-    } catch { nativePort = null; }
+    } catch {
+      nativePort = null;
+      clearTimeout(retry);
+      if (pages.size || panels.size) retry = setTimeout(connect, 3000);
+    }
   }
   refresh();
 }
@@ -56,5 +60,7 @@ browser.runtime.onConnect.addListener(port => {
   send(port,host);
   connect();
 });
+// Reconnect when a nonpersistent background page wakes for a new grant.
+browser.permissions?.onAdded?.addListener(connect);
 browser.runtime.onStartup?.addListener(connect);
 connect();

@@ -1,42 +1,73 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puck — Focus on iPhone and Mac</title>
-<meta name="description" content="Start a focus session with your own NFC sticker or a printed code. Pause selected apps and websites across iPhone and Mac. Free and open source.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#171a1b">
+<title>Puck — Free NFC app blocker for iPhone and Mac</title>
+<meta name="description" content="Tap your own NFC sticker or scan a printed code. Pause distracting apps and websites across iPhone and Mac. Free and open source.">
 <link rel="icon" href="/icon.svg">
 <style>
-*{box-sizing:border-box}html{color-scheme:dark;background:#16191a}body{margin:auto;max-width:1190px;padding:0 5%;color:#faf8f2;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
-nav,footer,.brand,.cta,.links{display:flex;align-items:center;gap:24px}nav,footer{justify-content:space-between;padding:28px 0}a{text-decoration:none;color:inherit}a:hover{text-decoration:underline;text-underline-offset:5px}nav,footer,.detail{font-size:14px;color:#bec6c4}.brand{font: bold 31px Georgia;letter-spacing:-1.6px;color:#fff;gap:10px}.brand img{border-radius:25%;width:39px}.hero{display:grid;grid-template-columns:1.03fr 1fr;align-items:center;margin:clamp(55px,10vh,124px) 0}
-h1,h2{font:normal clamp(56px,7.8vw,104px)/.98 Georgia,serif;letter-spacing:-.065em;margin:.28em 0}em{color:#abebd4}p{color:#c1c8c6;max-width:41ch;margin:0 0 1.55em}.hero p{font-size:clamp(17px,1.6vw,21px)}small{font:600 11px system-ui;letter-spacing:.15em;color:#a8e9d2;text-transform:uppercase}
-.cta{display:inline-flex;padding:15px 25px;background:linear-gradient(white,#e4eae9);color:#14211e;border-radius:99px;font-weight:650;box-shadow:0 2px 18px #a8e9d211;gap:14px}.cta:hover{background:#bdf5e1;text-decoration:none}.detail{margin-top:12px;font-size:13px}.dial{aspect-ratio:1;position:relative;display:grid;place-items:center;background:radial-gradient(closest-side,#5ead9436,transparent);border-radius:50%}.dial:before,.dial:after{content:"";position:absolute;inset:3%;border-radius:50%;background:repeating-conic-gradient(#9bdbc6aa 0deg .5deg,transparent .6deg 6deg);mask:radial-gradient(closest-side,transparent 93%,black 94%)}.dial:after{inset:1%;background:repeating-conic-gradient(#b0fbdf 0deg .65deg,transparent .75deg 30deg);mask:radial-gradient(closest-side,transparent 89%,black 90%)}.dial svg{width:82%;height:auto}
-section{padding:42px 0 32px;border-top:1px solid #ffffff24}h2{font-size:clamp(38px,4vw,54px);margin:0 0 34px}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6%}h3{font-size:19px;margin:9px 0}.steps p{font-size:15px}footer{border-top:1px solid #ffffff24;flex-wrap:wrap}.links{gap:18px}footer a{color:#a8e9d2}
-@media(max-width:730px){body{padding:0 6vw}.hero{display:flex;flex-direction:column-reverse;margin:10px 0 50px;text-align:center;gap:28px}.dial{width:min(59vw,260px)}.hero p{margin:18px auto 24px}nav{padding:20px 0}.steps{display:block}footer{gap:9px}.links{gap:14px}h1{font-size:clamp(49px,12vw,73px)}}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#aeecd7;--ink:#faf8f2;--dim:#bac1c1;--line:#fff2}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 77% 15%,#26353366,transparent 48%),#171a1b;font:16px/1.52 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+.wrap{max-width:1260px;padding:0 6%;margin:auto}
+nav,footer,.brand,.links,.cta,.actions{display:flex;align-items:center;gap:24px}
+nav,footer{justify-content:space-between;padding:26px 0;font-size:14px;color:var(--dim)}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--mint);text-decoration:underline;text-underline-offset:5px}
+a:focus-visible{outline:3px solid var(--mint);outline-offset:5px}
+.brand{font:700 31px Georgia,serif;color:var(--ink);letter-spacing:-1.6px;gap:11px}
+.brand img{border-radius:24%;width:39px}
+.hero{display:grid;grid-template-columns:1.07fr 1fr;align-items:center;margin:clamp(48px,8vh,104px) 0 clamp(70px,11vh,142px);gap:3%}
+h1,h2{font:normal clamp(56px,7.35vw,103px)/.99 Georgia,serif;letter-spacing:-.065em;margin:.24em 0}
+em{color:var(--mint);font-weight:400}
+small{font-size:11px;color:var(--mint);letter-spacing:.15em;text-transform:uppercase;font-weight:650}
+p{color:var(--dim);max-width:38ch;margin:0 0 1.55em}
+.intro{font-size:clamp(17px,1.55vw,20px);margin:24px 0 30px}
+.actions{gap:10px;flex-wrap:wrap}
+.cta{width:fit-content;display:inline-flex;padding:15px 24px;gap:11px;color:#17221f;background:linear-gradient(white,#e1e8e6);border-radius:999px;box-shadow:0 4px 16px #0002,inset 0 0 0 1px #fff8;font-weight:650}
+.cta:hover{background:var(--mint);text-decoration:none;color:#10201a}
+.detail{margin:16px 0 0;color:#acb5b4;font-size:13px;line-height:1.65}
+.detail a{border-bottom:1px solid #fff4}
+.dial{aspect-ratio:1;position:relative;display:grid;place-items:center;background:radial-gradient(closest-side,#9bdcc830,transparent);border-radius:50%}
+.dial:before,.dial:after{content:"";position:absolute;inset:3%;border-radius:50%;background:repeating-conic-gradient(#9bdbc68a 0deg .48deg,transparent .58deg 6deg);mask:radial-gradient(closest-side,transparent 95%,black 96%)}
+.dial:after{inset:1%;background:repeating-conic-gradient(#b0fbdf 0deg .65deg,transparent .75deg 30deg);mask:radial-gradient(closest-side,transparent 90%,black 91%)}
+.dial img{display:block;width:80%;height:auto;transform:translateY(-4%);filter:drop-shadow(0 19px 15px #0007)}
+section{padding:44px 0 26px;border-top:1px solid var(--line)}
+h2{font-size:clamp(38px,4vw,55px);margin:0 0 36px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:5%}
+h3{font-size:19px;letter-spacing:-.025em;margin:9px 0}
+.steps p{font-size:15px}
+.steps a, footer a{color:var(--mint)}
+footer{border-top:1px solid var(--line);flex-wrap:wrap}
+@media(max-width:800px){
+ .hero{display:flex;flex-direction:column-reverse;margin:8px 0 46px;text-align:center;gap:22px}
+ .dial{width:min(57vw,240px)}.intro{margin:16px auto 24px}.actions{justify-content:center}
+ nav{padding:18px 0}.steps{display:block}.steps p{max-width:55ch}.links{gap:15px}
+ h1{font-size:clamp(48px,14.7vw,76px)}.brand{font-size:26px;gap:8px}.brand img{width:34px}
+ footer{gap:15px}section{padding-top:32px}h2{margin-bottom:26px}
+}
 </style></head>
-<body><nav><a class="brand" href="/"><img src="/icon.svg" alt="">Puck</a><div class="links"><a href="/support">Support</a><a href="https://github.com/MatthewLones/Puck">GitHub ↗</a></div></nav>
-<main><div class="hero"><div><small>100% free &amp; open source</small>
+<body><div class="wrap">
+<nav><a class="brand" href="/"><img src="/icon.svg" alt="">Puck</a><div class="links"><a href="/support">Support</a><a href="https://github.com/MatthewLones/Puck">GitHub ↗</a></div></nav>
+<main>
+<div class="hero"><div>
+<small>100% free &amp; open source</small>
 <h1>One tap.<br><em>Two screens.</em></h1>
-<p>Tap an NFC sticker with your iPhone to pause distracting apps and websites on your phone and Mac. Tap again to come back.</p><p style="font-size:16px;color:#aff3da;margin-top:-10px">No subscriptions. No in-app purchases. Use your own NFC sticker or print a paper Puck.</p>
-<a class="cta" href="https://github.com/MatthewLones/Puck/releases/download/mac-v1.0-31/Puck-Mac-1.0-31.zip"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download for Mac</a>
-<div class="detail">macOS 14+ · Intel and Apple silicon · <a href="https://github.com/MatthewLones/Puck/releases/tag/mac-v1.0-31">Build 31 ↗</a><br>Requires Puck on iPhone, currently in private beta.</div></div>
-<div class="dial" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 208 208">
-<defs>
-<radialGradient id="slate" cx="42%" cy="24%" r="84%"><stop stop-color="#485d60"/><stop offset=".63" stop-color="#303d42"/><stop offset="1" stop-color="#22282f"/></radialGradient>
-<linearGradient id="cap" x1=".1" x2=".8" y1=".22" y2=".84"><stop stop-color="#fcfff7"/><stop offset=".53" stop-color="#dbffed"/><stop offset="1" stop-color="#a6eed9"/></linearGradient>
-<linearGradient id="shade" x2="0" y2="1"><stop stop-color="#e9fff8" stop-opacity=".52"/><stop offset=".48" stop-color="#e9fff8" stop-opacity=".12"/><stop offset="1" stop-color="#003c3c" stop-opacity=".25"/></linearGradient>
-<linearGradient id="rim" x2=".1" y2="1"><stop stop-color="#e6fff2"/><stop offset="1" stop-color="#7cdbc6"/></linearGradient>
-<linearGradient id="mint"><stop stop-color="#8cedd0"/><stop offset=".21" stop-color="#a3f3d7"/><stop offset=".32" stop-color="#86e1c3"/><stop offset=".45" stop-color="#43b29d"/><stop offset=".84" stop-color="#319486"/><stop offset="1" stop-color="#2a867d"/></linearGradient>
-<linearGradient id="teal"><stop stop-color="#8cedd0"/><stop offset=".21" stop-color="#a3f3d7"/><stop offset=".32" stop-color="#72d1b7"/><stop offset=".45" stop-color="#22786f"/><stop offset=".84" stop-color="#174646"/><stop offset="1" stop-color="#165450"/></linearGradient>
-<radialGradient id="ground"><stop stop-color="#071e21" stop-opacity=".55"/><stop offset="1" stop-color="#0d2525" stop-opacity="0"/></radialGradient>
-</defs><ellipse cx="105" cy="168" rx="77" ry="29" fill="url(#ground)"/><g transform="translate(83 92.45)">
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z" fill="url(#teal)"/>
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z" fill="url(#shade)"/>
-<clipPath id="clip-teal"><path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z"/></clipPath>
-<g clip-path="url(#clip-teal)"><path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -35.857 -14.321L-32.143 -12.279Q-19 -5.05 -5.857 -12.279L35.857 -35.221Q49 -42.45 35.857 -49.679Z" fill="url(#rim)" transform="translate(0 2.6)"/>
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -35.857 -14.321L-32.143 -12.279Q-19 -5.05 -5.857 -12.279L35.857 -35.221Q49 -42.45 35.857 -49.679Z" fill="url(#cap)" stroke="#f6fff6" stroke-opacity=".45" stroke-width=".65"/></g></g><g transform="translate(125 115.55)">
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z" fill="url(#mint)"/>
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z" fill="url(#shade)"/>
-<clipPath id="clip-mint"><path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -49.000 -6.550L-49.000 27.450Q-49 42.45 -35.857 49.679L-32.143 51.721Q-19 58.95 -5.857 51.721L35.857 28.779Q49 21.55 49.000 6.550L49.000 -27.450Q49 -42.45 35.857 -49.679Z"/></clipPath>
-<g clip-path="url(#clip-mint)"><path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -35.857 -14.321L-32.143 -12.279Q-19 -5.05 -5.857 -12.279L35.857 -35.221Q49 -42.45 35.857 -49.679Z" fill="url(#rim)" transform="translate(0 2.6)"/>
-<path d="M32.143 -51.721Q19 -58.95 5.857 -51.721L-35.857 -28.779Q-49 -21.55 -35.857 -14.321L-32.143 -12.279Q-19 -5.05 -5.857 -12.279L35.857 -35.221Q49 -42.45 35.857 -49.679Z" fill="url(#cap)" stroke="#f6fff6" stroke-opacity=".45" stroke-width=".65"/></g></g></svg></div></div>
-<section><h2>Set up your Puck</h2><div class="steps"><div><small>01 &nbsp; iPhone</small><h3>Pick what pauses</h3><p>Choose a focus mode and the apps you want to put away. Pair your own NFC sticker or print a paper Puck.</p></div><div><small>02 &nbsp; Mac</small><h3>Scan to connect</h3><p>Move Puck to Applications and open it. On iPhone, tap your photo, choose Connect Mac and scan the code.</p></div><div><small>03 &nbsp; Browser</small><h3>Keep your tabs</h3><p>Add the extension in each browser. Setup is manual for Chrome and Edge, temporary for Zen and Firefox. Safari is still in development. <a href="/support"><u>Setup guide</u></a></p></div></div></section></main>
-<footer><span>Puck by Matthew Lones</span><div class="links"><a href="/privacy">Privacy</a><a href="/support">Help</a><a href="mailto:matthew.cooper.lones@gmail.com">Contact</a></div></footer></body></html>
+<p class="intro">Tap an NFC sticker to pause distracting apps and websites on iPhone and Mac. Tap again to pick up where you left off.</p>
+<div class="actions">
+<a class="cta" href="https://github.com/MatthewLones/Puck/releases/download/mac-v1.0-32/Puck-Mac-1.0-32.zip"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download for Mac</a>
+</div>
+<div class="detail">Requires Puck on iPhone, currently in private beta.<br>macOS 14+ · Intel and Apple silicon · <a href="https://github.com/MatthewLones/Puck/releases/tag/mac-v1.0-32">Build 32 ↗</a></div>
+</div>
+<div class="dial"><img src="/puck.png" width="1200" height="1200" alt="A graphite Puck with a twist-lock case for an NFC sticker" fetchpriority="high"></div>
+</div>
+<section><h2>Set up your Puck</h2>
+<div class="steps">
+<div><small>01 &nbsp; iPhone</small><h3>Choose what pauses</h3><p>Pair your own NFC sticker or print a reusable QR code. Choose the apps to pause in each focus mode. No subscription or special hardware required.</p></div>
+<div><small>02 &nbsp; Mac</small><h3>Scan to connect</h3><p>Move Puck to Applications and open it. On iPhone, tap your photo, choose Connect Mac and scan the code on your screen.</p></div>
+<div><small>03 &nbsp; Browser</small><h3>Keep your tabs</h3><p>Try the Safari preview or install Puck in Zen or Firefox. Chrome and Edge still need manual setup. <a href="/support#browsers">Browser setup ↗</a></p></div>
+</div></section>
+</main>
+<footer><span>Puck by Matthew Lones</span><div class="links"><a href="/privacy">Privacy</a><a href="/support">Help</a><a href="mailto:matthew.cooper.lones@gmail.com">Contact</a></div></footer>
+</div></body></html>

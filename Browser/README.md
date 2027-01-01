@@ -15,10 +15,10 @@ Before replacing a build with the optional network helper, open its Websites tab
 ## Try a local build
 
 1. Build the Mac app as described in the [project README](../README.md) and move it to Applications. Pair your iPhone. Choose browsers after pairing or open **Browsers** later.
-2. In **Browsers**, click **Connect** for each browser. This registers the local connector in your user account. Follow the instructions to install the extension in the browser profile you use.
-   - **Zen or Firefox 142+** — Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select `Zen/manifest.json`. Repeat after a browser restart. The files are inside the app under `Contents/Resources/Extensions`. Use **Copy path** and ⇧⌘G in the file picker.
+2. In **Browsers**, choose the install action for each browser. Use the profile in which you normally browse.
+   - **Zen or Firefox 142+** — Choose **Install** to register the local connector and open [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/puck-pause-tabs/). Restart once before installation if you have an old temporary add-on loaded. The store version stays installed between launches.
    - **Chrome, Chromium, Brave or Edge** — Open `chrome://extensions` or `edge://extensions`, enable developer mode and load the **Chromium** folder from the built app. The source manifest alone is insufficient.
-   - **Safari** — Use a Safari-enabled build, choose Connect and grant access to the listed sites in Safari Settings. Refresh existing tabs once after enabling. See [release preparation](Publishing.md) for preview limitations.
+   - **Safari** — In Mac build 32, choose **Enable** and grant website access in Safari Settings. Refresh existing tabs once after enabling. Strict mode is unavailable for Safari.
 3. Wait for **Connected** beside the browser. In **Websites**, select cards or paste a URL. Puck saves the hostname. For additional domains, open the Puck extension in each browser and allow each site. With a hidden toolbar, open the extension’s Preferences or Options page from the browser’s extension manager. Expand **Website permissions** to revoke an extra grant.
 4. Start one YouTube video and leave a second one paused. Scan your Puck, switch tabs, verify playback positions and scan again. Check that only the first resumes.
 
@@ -47,4 +47,4 @@ sh Tests/tab-bridge.sh
 sh Tests/companion.sh
 ```
 
-The two ZIPs are development packages. Use [release preparation](Publishing.md) for the three separate store archives, Safari builds and paired acceptance tests. For consumer distribution obtain a signed Mozilla add-on and official Chrome and Edge listings. Configure the Mac build with the approved HTTPS listing URLs in **FirefoxListing**, **ChromeListing** and **EdgeListing**, plus the matching **ChromeExtensionID** and **EdgeExtensionID**. The unpacked development ID is for testing only. Keep the Gecko ID in sync with its native registration. Verify installation from each actual listing, browser relaunch, login, sleep, offline recovery, permissions and uninstall. Sign the Mac app and its native host for distribution and notarize the app before public release.
+The two ZIPs are development packages. Use [release preparation](Publishing.md) for the three separate store archives, Safari builds and paired acceptance tests. For consumer distribution use the signed Mozilla add-on and obtain official Chrome and Edge listings. Configure the Mac build with the approved HTTPS listing URLs in **FirefoxListing**, **ChromeListing** and **EdgeListing**, plus the matching **ChromeExtensionID** and **EdgeExtensionID**. The unpacked development ID is for testing only. Keep the Gecko ID in sync with its native registration. Verify installation from each actual listing, browser relaunch, login, sleep, offline recovery, permissions and uninstall. Sign the Mac app and its native host for distribution and notarize the app before public release.

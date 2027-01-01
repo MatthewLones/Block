@@ -47,7 +47,7 @@ A paired Mac needs a cloud connection to initialize its receiver on launch. The 
 
 In **Browsers**, check for **Connected** and verify the extension has permission for each site. The extension pauses ordinary audio and video inside selected pages and leaves browser controls available. On unlock it asks previously playing media to resume. Autoplay policies, site changes or discarded tabs may require manual playback. The extension keeps addresses inside the browser. No macOS Accessibility permission is needed.
 
-Zen and Firefox use a temporary add-on in this build. The Chromium package is for local development. Safari support is a separate optional development build. Browsers without the extension stay unfiltered. See [publishing and QA](Browser/Publishing.md). See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
+Mac build 32 links Zen and Firefox to the [signed Mozilla add-on](https://addons.mozilla.org/firefox/addon/puck-pause-tabs/) and includes a Safari extension. Chrome and Edge currently use manual setup. Browsers without the extension stay unfiltered. See [publishing and QA](Browser/Publishing.md). See [browser setup and testing](Browser/README.md) for installation, permissions and limitations.
 
 ![Puck browser companion showing an active focus session](Docs/Browser.png)
 

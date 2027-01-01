@@ -1018,9 +1018,10 @@ private struct MainScreen:View {
                 Text(browser.name).font(.system(size:14,weight:.semibold))
                 if live { Text("Connected").foregroundStyle(mint).font(caption) }
                 else if !browser.supported { Text("Extension unavailable").foregroundStyle(.secondary).font(caption) }
-                else if browser.safari { Text("Safari extension").foregroundStyle(.secondary).font(caption) }
+                else if browser.safari { Text("Enable in Safari Settings").foregroundStyle(.secondary).font(caption) }
                 else if browser.store == nil && browser.gecko { Text("Temporary add-on · Until browser restart").foregroundStyle(.secondary).font(caption) }
                 else if browser.store == nil { Text("Local extension").foregroundStyle(.secondary).font(caption) }
+                else if browser.gecko { Text(browser.registered ? "Waiting for add-on" : "Firefox Add-ons").foregroundStyle(.secondary).font(caption) }
                 else if browser.pilot { Text("Preview").foregroundStyle(.secondary).font(caption) }
                 else if browser.registered { Text("Waiting for extension").foregroundStyle(.secondary).font(caption) }
             }

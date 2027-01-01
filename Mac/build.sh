@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 # A listing must match the native host origin. Never ship a test ID by
 # accident when one store has approved a package ahead of the other.
+FirefoxListing="${FirefoxListing:-https://addons.mozilla.org/firefox/addon/puck-pause-tabs/}"
 for kind in Chrome Edge; do
   idKey="${kind}ExtensionID"
   listingKey="${kind}Listing"

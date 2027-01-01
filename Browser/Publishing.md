@@ -6,10 +6,10 @@ These artifacts are for internal checks. A local archive has no store signature.
 
 | Browsers | Distribution | Status |
 | --- | --- | --- |
-| Zen, Firefox | One listed [Mozilla Add-ons](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/) release. [Zen uses Mozilla’s store](https://docs.zen-browser.app/user-manual/extensions). Choose desktop only. | Zen verified with the earlier temporary package. Validate the signed update in both browsers. |
+| Zen, Firefox | One listed [Mozilla Add-ons](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/) release. [Zen uses Mozilla’s store](https://docs.zen-browser.app/user-manual/extensions). Choose desktop only. | The [permanent listing](https://addons.mozilla.org/firefox/addon/puck-pause-tabs/) is wired into build 32. Validate the signed update in both browsers. |
 | Chrome | [Chrome Web Store](https://developer.chrome.com/docs/webstore/publish) | Manifest V3. Register the publisher, complete two-step verification and confirm the one-time fee before paying. |
 | Edge | [Microsoft Partner Center](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension) | Separate Edge ID, listing, privacy disclosure and review. |
-| Safari on Mac | [Safari Web Extension](https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension) included in the Mac app | Development preview. Test the shared container, native port, signed app and website grants in Safari. |
+| Safari on Mac | [Safari Web Extension](https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension) included in the Mac app | Included in build 32. Test the shared container, native port, signed app and website grants in Safari. |
 | Other Mac browsers | Use the compatible Mozilla or Chromium package only where the browser supports it. | Setup recognizes Brave, Chromium, Arc, Opera, Vivaldi, Dia, LibreWolf, Floorp and select preview channels. Detection is not proof of compatibility. Verify each browser before listing it publicly. |
 
 A browser may require separate approval in every profile. Users control installation and site access. Unsupported browsers have no site enforcement. Browser apps are excluded from Mac app selection.
@@ -30,6 +30,7 @@ web-ext lint --source-dir build/review/Mozilla.zip --warnings-as-errors
 (cd build/review && shasum -a 256 -c SHA256SUMS)
 BLOCK_SIGN_ID="Apple Development" BLOCK_SAFARI=1 zsh Mac/build.sh "$PWD/build/safari/Puck for Mac.app"
 node Tests/safari.cjs "$PWD/build/safari/Puck for Mac.app"
+node Tests/custom-sites.cjs build/Extensions "$PWD/build/safari/Puck for Mac.app"
 codesign --verify --deep --strict "$PWD/build/safari/Puck for Mac.app"
 ```
 

@@ -10,11 +10,14 @@
 <p>Tap the top edge of your iPhone against a single NFC sticker, or choose Paper Puck and print your code. Keep the printout private. To pair more stickers, tap your photo and open My Pucks. Any paired sticker can start or finish a session. If a sticker fails to scan, separate it from metal surfaces, magnets and other tags.</p>
 <h2>Connect your Mac</h2>
 <p><a href="/">Download Puck for Mac</a>, unzip it and move the app to Applications. Open Puck on both devices. On iPhone, tap your profile photo, then Connect Mac. Scan the code on your Mac. Allow Local Network for faster sync nearby. You can still sync over the internet.</p>
-<h2>Connect a browser</h2>
-<p>Open Browsers in Puck for Mac. Choose Set up for each browser. Use the location shown there to select the extension in your browser.</p>
-<ul><li>Zen or Firefox — open <code style="overflow-wrap:anywhere">about:debugging#/runtime/this-firefox</code>, choose Load Temporary Add-on and select manifest.json. Repeat after every browser restart.</li>
-<li>Chrome or Edge — open <code>chrome://extensions</code> or <code>edge://extensions</code>. Enable Developer mode, choose Load unpacked and select the Chromium folder.</li></ul>
-<p>Check that Puck shows Connected. Choose your sites and grant access to any added domains from the Puck extension. The public Mac build does not include Safari.</p>
+<h2 id="browsers">Connect a browser</h2>
+<p>In Puck for Mac, open Browsers. Connect each browser you use and grant access to the websites you choose.</p>
+<ul>
+<li><strong>Safari preview</strong> — Choose Enable and turn on Puck in Safari Settings → Extensions. Open Puck again to check the connection. Allow access to the sites you want to pause. Strict mode is unavailable in Safari.</li>
+<li><strong>Zen or Firefox</strong> — Choose Install to open <a href="https://addons.mozilla.org/firefox/addon/puck-pause-tabs/">Puck on Firefox Add-ons</a>. Accept the installation in that browser. If you previously loaded a temporary copy, restart that browser before installing. The 0.4 release covers Instagram, X and YouTube. Custom sites require 0.5 or later.</li>
+<li><strong>Chrome or Edge</strong> — Choose Set up and use the folder Puck shows you. Open <code>chrome://extensions</code> or <code>edge://extensions</code>. Enable Developer mode, choose Load unpacked and select the Chromium folder.</li>
+</ul>
+<p>Check that Puck shows Connected. Choose your sites in Websites. To allow an additional domain, open the Puck extension in your browser.</p>
 <h2>Strict mode</h2>
 <p>Before a session, turn on Strict beside a connected browser. When websites are selected, a three-second disconnect hides the browser without quitting. In Puck, choose Show for 20 seconds to turn the extension back on. This allows full access once per browser per session. If you need longer, scan your Puck to end focus. Reconnecting or ending focus reveals windows hidden by Puck.</p>
 <p>Background sound may continue. A second connected profile can keep the browser available. Strict mode is a voluntary focus aid. It cannot prevent force quitting or using another browser.</p>
